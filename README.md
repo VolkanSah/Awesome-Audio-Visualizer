@@ -1,5 +1,5 @@
 # 🎧 Awesome-Audio-Visualizer
-#### v. 1.1.0 
+#### v. 1.2.0 dev - have time is winter 😠
 ###### AI compatible - teste, works!
 > German verison, sorry.. soon multi lingua.. i craft always in german first.
 > 
