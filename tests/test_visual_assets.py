@@ -1,0 +1,132 @@
+from pathlib import Path
+from unittest.mock import Mock
+import json
+import numpy as np
+import pygame
+import pytest
+from visual_assets import LogoLibrary, load_logo_image, normalize_crop, crop_square
+
+
+@pytest.fixture
+def images(tmp_path):
+    pygame.init()
+    pygame.display.set_mode((640, 480))
+    image = pygame.Surface((300, 100), pygame.SRCALPHA)
+    for x, color in [(0, (240, 20, 20)), (100, (20, 240, 20)), (200, (20, 20, 240))]:
+        image.fill(color, (x, 0, 100, 100))
+    pygame.image.save(image, tmp_path / 'wide.png')
+    yield tmp_path
+    pygame.quit()
+
+
+def select(images, crop=None):
+    library = LogoLibrary(images / 'saved')
+    assert library.apply(load_logo_image(images / 'wide.png'), crop, 'wide.png')
+    return library
+
+
+def test_no_album_or_automatic_selection(images):
+    library = LogoLibrary(images)
+    assert library.image is None
+    assert library.name == ''
+    assert not hasattr(library, 'cycle')
+
+
+def test_center_crop_fills_the_circle_without_letterboxing(images):
+    library = select(images)
+    screen = pygame.Surface((240, 240), pygame.SRCALPHA)
+    assert library.draw(screen, (120, 120), 80)
+    assert screen.get_at((120, 120))[:3] == pytest.approx((20, 240, 20), abs=5)
+    assert screen.get_at((120, 50)).a > 240
+    assert screen.get_at((45, 45)).a == 0
+
+
+def test_crop_can_move_to_other_region(images):
+    library = select(images, {'cx': 1 / 6, 'cy': .5, 'zoom': 1})
+    assert library.image.get_at((512, 512))[:3] == pytest.approx((240, 20, 20), abs=5)
+
+
+def test_persist_and_reload_source_crop_and_visibility(images):
+    library = select(images, {'cx': .25, 'cy': .5, 'zoom': 2})
+    assert library.disable()
+    (images / 'wide.png').unlink()  # the external original is no longer needed
+    loaded = LogoLibrary(library.directory)
+    assert loaded.name == 'wide.png'
+    assert loaded.crop == library.crop
+    assert not loaded.enabled
+    assert loaded.source.get_size() == (300, 100)
+    assert loaded.image.get_at((512, 512)) == library.image.get_at((512, 512))
+    config = json.loads((library.directory / 'logo.json').read_text())
+    assert 'path' not in config
+
+
+def test_cached_draw_no_disk_read(images, monkeypatch):
+    library = select(images)
+    load = Mock(side_effect=AssertionError('must not read files per frame'))
+    monkeypatch.setattr(pygame.image, 'load', load)
+    screen = pygame.display.get_surface()
+    library.draw(screen, (160, 120), 60)
+    cached = next(iter(library._cache.values()))
+    library.draw(screen, (160, 120), 60)
+    assert next(iter(library._cache.values())) is cached
+    load.assert_not_called()
+
+
+def test_resize_cache_bounded(images):
+    library = select(images)
+    for radius in range(8, 220, 4):
+        library.draw(pygame.display.get_surface(), (160, 120), radius)
+    assert len(library._cache) <= 12
+
+
+def test_bad_apply_keeps_previous_logo(images):
+    library = select(images)
+    before = library.image
+    assert not library.apply(None, {})
+    assert library.image is before
+    assert library.error
+
+
+def test_failed_save_keeps_active_logo(images, monkeypatch):
+    library = select(images)
+    before = library.image
+    def fail(*args, **kwargs):
+        raise OSError('read only')
+    monkeypatch.setattr(Path, 'mkdir', fail)
+    assert not library.apply(library.source, {'zoom': 3})
+    assert library.image is before
+    assert 'read only' in library.error
+
+
+def test_corrupt_saved_image_safe(images):
+    (images / 'logo-source.png').write_bytes(b'broken')
+    library = LogoLibrary(images)
+    assert library.image is None
+    assert library.error
+
+
+def test_default_folder_relative_to_module(images, monkeypatch):
+    import visual_assets
+    monkeypatch.chdir(images)
+    assert LogoLibrary().directory == Path(visual_assets.__file__).resolve().parent / 'assets' / 'logos'
+
+
+def test_crop_bounds_clamped(images):
+    source = load_logo_image(images / 'wide.png')
+    crop = normalize_crop(source, {'zoom': 999, 'cx': -10, 'cy': 10})
+    assert crop['zoom'] == 8
+    assert 0 < crop['cx'] < 1 and 0 < crop['cy'] < 1
+    assert crop_square(source, crop, 64).get_size() == (64, 64)
+    with pytest.raises(ValueError):
+        normalize_crop(source, {'zoom': np.nan})
+
+
+def test_rgb_source_still_gets_transparent_round_corners(images):
+    library = LogoLibrary(images / 'saved')
+    rgb = pygame.Surface((80, 80))
+    rgb.fill((200, 120, 40))
+    assert library.apply(rgb, {})
+    screen = pygame.Surface((160, 160), pygame.SRCALPHA)
+    library.draw(screen, (80, 80), 64)
+    assert screen.get_at((80, 80)).a == 255
+    assert screen.get_at((16, 16)).a == 0

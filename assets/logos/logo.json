@@ -1,0 +1,9 @@
+{
+  "crop": {
+    "zoom": 1.0,
+    "cx": 0.5,
+    "cy": 0.5
+  },
+  "name": "avv.jpg",
+  "enabled": true
+}

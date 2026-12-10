@@ -6,6 +6,8 @@
  Welcome to Awesome-Audio-Visualizer, an open-source tool that transforms audio into stunning visual effects.
 Born from passion, this project delivers a customizable and scalable visualizer that works for personal music, videos, and live streams.
 
+This repo carries the current build. Full docs, screenshots and the guide live in [docs/](docs/index.html), ready for GitHub Pages. Project history and handover notes: [status.md](status.md).
+
 ---
 
 Demo VIdeo with basic patterns: https://youtu.be/zMVC19nWoFY
@@ -26,7 +28,7 @@ Most visualization projects force artists to fight proprietary codebases. Our **
 
 ### Unleash Your Creativity with Draw-Mode Elements
 
-The project's **modular architecture** makes it incredibly easy for anyone—from seasoned developers to artists leveraging **AI assistance**—to create stunning new visualization effects or patterns.
+The project's **modular architecture** makes it incredibly easy for anyone, from seasoned developers to artists leveraging **AI assistance**, to create stunning new visualization effects or patterns.
 
 The complexity of system integration is handled by the **`detector.py`** and core modules, leaving you free to focus solely on the aesthetics.
 
@@ -35,7 +37,7 @@ The complexity of system integration is handled by the **`detector.py`** and cor
 The logic is simple and contained:
 
 1.  **Isolated Functionality:** Every effect is isolated in its own method, following the simple naming convention: `draw_mode_X(self, fft_data)`.
-2.  **Focus on the Core:** You only need to focus on how the core **audio data input** (`fft_data`—a NumPy array of frequency amplitudes) translates into **visual output** (Pygame drawing commands on `self.screen`).
+2.  **Focus on the Core:** You only need to focus on how the core **audio data input** (`fft_data`, a NumPy array of frequency amplitudes) translates into **visual output** (Pygame drawing commands on `self.screen`).
 3.  **AI Integration:** Your favorite AI can instantly generate new visual patterns because the required input/output specifications are clear and minimal. The AI doesn't need to touch the complicated audio, UI, or export logic.
 
 This design ensures that the path to **unleashing creativity is short and direct**, making this project the superior choice for visual artists who value **performance over complexity**.
@@ -48,21 +50,25 @@ This design ensures that the path to **unleashing creativity is short and direct
 
 <details><summary>🌟 Features </summary>
  
-
 ### 
 
 ### Visual Effects
 
-The visualizer includes **five unique visual modes** that dynamically react to audio input:
+The visualizer includes **ten unique visual modes** that dynamically react to audio input:
 
-* **Circular Bars** – Displays audio frequencies as radial bars expanding from a central point.
-* **Waveform Tunnel** – Creates a 3D tunnel that morphs with the audio waveform.
-* **Frequency Spiral** – Visualizes frequency data as a glowing, rotating spiral.
-* **Beat Explosion** – Triggers particle explosions on every detected beat, with pulsing bars.
-* **Matrix Rain** – Inspired by *The Matrix*, falling symbols change intensity and color with the sound.
+* **Circular Bars** – audio frequencies as radial bars expanding from a central point.
+* **Radial Equalizer** – the segmented spectrum wound radially around the logo hub, with peak hold.
+* **Frequency Spiral** – segmented spectrum arms spiraling around a pulsing beat core.
+* **Beat Explosion** – frameless segmented spectrum with peak hold. The approved equalizer.
+* **Matrix Rain** – falling symbols in the spirit of *The Matrix*, intensity follows the sound.
+* **Synthwave Grid** – striped sun, audio mountains, moving perspective grid, bass-shaking sun and bold foreground swells.
+* **Synthwave Grid Classic** – the original Synthwave Grid, kept authentic, with logo support on the sun.
+* **Cyber Plexus** – node swarm that dances to the beat and forms a rotating constellation.
+* **Mirrored Equalizer** – the segmented spectrum reflected around its glowing baseline.
+* **3D Joy-Waves** – perspective wave ridges that swing out hard on bass and beat.
 
 Built so you can easily create your own modes without much knowledge. Show your favorite AI the structure and let it modify them.
-For the pros – have fun! I’m open to cool ideas, as long as this project stays **open source** and doesn’t turn into bloated garbage.
+For the pros – have fun! I'm open to cool ideas, as long as this project stays **open source** and doesn't turn into bloated garbage.
 
 ### Color Palettes
 
@@ -78,69 +84,58 @@ Each visualization mode supports five customizable color palettes:
 
 Two input modes supported:
 
-* **Live Mode** – Processes real-time audio input from a connected microphone or standard device.
-* **File Mode** – Plays and analyzes local audio files (MP3, WAV, OGG, FLAC) as a **playlist**.
-  Select several files at once (`A`), add more later (`Shift+A`), drop files/folders into the window,
-  or start with `python main.py song1.mp3 song2.mp3 myfolder/`.
-  The next song is analyzed in the background while the current one plays, so there is no gap.
+* **Live Mode** – processes real-time audio input from a connected microphone or standard device.
+* **File Mode** – plays and analyzes local audio files (MP3, WAV, OGG, FLAC) as a playlist, with background pre-analysis of the next track so there is no gap between songs. Tags or file names supply title and artist.
 
 #### 🎬 Chapters & Clean View
 
-* **Chapter look** (`M`) – every song is a chapter: when the next song starts, the visual mode and color palette switch automatically.
-* **Clean view** (`H`) – hides all data (FPS, meters, beats, help text). Only the visualization and the **song title + artist** remain.
-  Title/artist are read from the file tags (install `mutagen`), otherwise from the file name (`Artist - Title.mp3`).
+* **Chapter look** – every song is a chapter: when the next song starts, the visual mode and color palette switch automatically. Exported MP4s get one chapter per song.
+* **Clean view** – hides all data (FPS, meters, beats, help text). Only the visualization and the song title + artist remain.
 
-#### Export-Auflösung und Live-Eingänge (lokaler Patch)
+### Logo
 
-* Im **File-Modus** öffnet `R` zunächst die Auflösungswahl: `1` = aktuelle
-  Fenstergröße, `2` = **Full HD, 1920 × 1080**, `Enter` = Export starten,
-  `Esc` = Auswahl abbrechen. Während einer Aufnahme stoppt `R` weiterhin den Export.
-* Bei Full HD werden die Visuals direkt auf einer 1920×1080-Fläche gezeichnet;
-  nur die Vorschau wird an das unveränderte Fenster angepasst. Kein Hochskalieren
-  eines kleineren Exportbildes. Original-Audio, Playlist und Kapitel bleiben erhalten.
-* Im **Live-Modus** aktualisiert `D` die Liste der vom System bereitgestellten
-  Eingänge (Mikrofon/Line-in). `L` wechselt zurück bzw. versucht den Eingang erneut zu öffnen.
-* `decoder.py` startet **ohne Argumente automatisch die Systemprüfung** und schreibt
-  `system_report.json`. Die bisherigen Spezialbefehle bleiben optional.
-* `decoder.py` bündelt die aktuelle PortAudio-Eingangsliste und Formatprüfung.
-  `detector.py` ergänzt damit `live_capture` im Report; bestehende Reportfelder bleiben erhalten.
-* Details, Änderungen und Windows-Testablauf: [PATCH_NOTES_DE.md](PATCH_NOTES_DE.md).
+One logo, picked once, kept forever. The Pygame editor loads a single image (PNG, JPG, WEBP, BMP), shows a circular preview with drag and zoom (1x to 8x) and stores an own copy plus the crop in `assets/logos/`. Transparent PNGs stay transparent. The selected crop fills the motif instead of shrinking the whole image. Old V3 logo folders are not scanned anymore.
 
-#### 🎥 Export (one MP4: video + original audio + chapters)
+### Track Titles and Contributors
 
-* `R` opens the resolution selector; `Enter` starts the export **from the beginning of the current song** and records the playlist until the end. `E` (or `R` again) stops it early.
-* The exported video always shows only the visualization + title/artist (no UI), the REC indicator is for your eyes only.
-* Audio is the **original file(s)**, not a microphone recording. Video and audio stay in sync even if your PC renders below 60 FPS or you pause.
-* Every song becomes an MP4 **chapter** (visible in VLC, mpv, ...).
+Title and contributor text can be edited per song. The custom text feeds the on-screen overlay and the MP4 chapter names. Audio files and their tags are never modified. Settings live in `assets/track-labels.json`.
+
+### 🎥 Export (one MP4: video + original audio + chapters)
+
+* The exporter renders frames offscreen at native resolution (up to 1920 x 1080), grabs them **before** any UI overlay is drawn, so the video contains only visuals + title text.
+* Audio is muxed from the **original file(s)**, never re-recorded. Frame timing follows playback position, so video and audio stay in sync even if the machine renders slower or playback pauses.
+* Every song becomes an MP4 chapter (visible in VLC, mpv, ...).
 * Result: `exports/visualizer_<timestamp>.mp4` (an `ffmpeg_*.log` is kept only if something fails).
-* While exporting, skip/load/fullscreen are disabled to keep the file consistent.
+* While exporting, playlist navigation and fullscreen are locked to keep the file consistent. Draw mode and color palette stay switchable mid-recording.
 
 
 </details>
 
 ---
 
-#### ⌨️ Controls
+<details><summary>🔧 Technical Overview</summary>
 
-| Key | Action | Description |
-| :--- | :--- | :--- |
-| `SPACE` | **Switch Mode** | Cycles through the 5 visualization modes. |
-| `C` | **Change Color Palette** | Switches to the next available color palette. |
-| `A` | **Load Audio Files** | Choose one or more files (replaces the playlist). `Shift+A` adds to the playlist. |
-| `L` | **Back to Live Mode** | Switches from file mode to live audio input. |
-| `P` | **Play / Pause** | Starts or pauses playback. *(File mode only)* |
-| `K` | **Stop** | Stops playback (also stops a running export). *(File mode only)* |
-| `N` / `B` | **Next / Previous song** | `B` restarts the song if it already played >3 s. *(File mode only)* |
-| `M` | **Chapter look** | Toggle: new look for every song. |
-| `H` | **Clean view** | Only visualization + song title/artist. |
-| `F` | **Fullscreen** | Toggles fullscreen mode. |
-| `S` | **Screenshot** | Saves a screenshot of the current visualizer. |
-| `TAB` | **Settings** | Opens an advanced settings menu. |
-| `D` | **Device Menu** | Select an audio input device. *(Live mode only)* |
-| `Q` / `W` | **Beat Sensitivity** | Adjusts beat detection sensitivity. *(Live mode only)* |
-| `R` | **Export** | Choose resolution, then Enter to start; R again stops. *(File mode only)* |
-| `E` | **Stop export** | Stops a running export. |
-| `ESC` | **Exit** | Closes the program or the active settings/device menu. |
+### Rendering pipeline
+
+`main.py` owns the Pygame loop. Each `draw_mode_X` method reads only the FFT array and paints on `self.screen`, so visual code stays isolated from audio, playlist and export logic. Shared helpers (`_visual_data`, `_visual_stroke`, `_visual_ring`, `_visual_logo`) smooth spectrum data and keep the drawing vocabulary consistent. Internal state of every draw method (peak hold, caches, histories) is bounded and local.
+
+### Export pipeline
+
+`exporter.py` (`ExportManager`) writes raw frames while playback runs. When the player crosses a track boundary it reads title/contributor labels (custom or from tags) and opens a new chapter. On stop it concatenates the original audio of all played songs, muxes video + audio via FFmpeg and writes the chapter metadata. The native render surface is created at export resolution, the OS window stays a scaled preview.
+
+### File mode
+
+`fileprocessor.py` handles playlist, background analysis (librosa: spectrogram, beats), gapless prefetch of the next track and playback via `pygame.mixer.music`. Title/artist come from `mutagen` tags with a filename fallback (`Artist - Title.mp3`). `track_labels.py` overrides both for display and chapters without touching the audio data.
+
+### Live mode
+
+`audio.py` opens the input stream via PortAudio/PyAudio and feeds the same FFT path as file mode. `decoder.py` centralizes device enumeration and format checks, `detector.py` writes `system_report.json` (FFmpeg and audio paths) including live capture capability.
+
+### Local state
+
+Runtime user data is excluded from git: `assets/logos/logo-source.png`, `assets/logos/logo.json`, `assets/track-labels.json`, `exports/`, `system_report.json`.
+
+</details>
 
 ---
 
@@ -151,12 +146,15 @@ The project is modular for better organization and maintainability:
 * [`main.py`](main.py) – Core logic and **`HotVisualizer`** class handling rendering and user interaction.
 * [`audio.py`](audio.py) – Audio processing and live audio stream handling via **`AudioDeviceManager`** and **`AudioProcessor`**.
 * [`fileprocessor.py`](fileprocessor.py) – Playlist, analysis, title/artist tags and playback with the **`FileProcessor`** class.
+* [`visual_assets.py`](visual_assets.py) – **`LogoLibrary`**: logo image, circular crop, bounded render cache.
+* [`logo_ui.py`](logo_ui.py) – **`LogoEditor`**: Pygame picker/crop UI for the single logo.
+* [`track_labels.py`](track_labels.py) – **`TrackLabels`** / **`TrackLabelEditor`**: per-song display labels for overlay and chapters.
 * [`mui.py`](mui.py) – UI-related logic: settings, menus, screenshot functionality via **`SettingsManager`**, **`UIManager`**, **`ScreenshotManager`**.
 * [`particle.py`](particle.py) – Defines the **`Particle`** class for the Beat Explosion mode.
 * [`detector.py`](detector.py) – Generates **`system_report.json`** with required FFmpeg/Audio paths -needed- based on OS (must run first for export to work).
 * [`exporter.py`](exporter.py) – **`ExportManager`**: records frames, concatenates the original audio of all played songs, writes chapters and muxes everything into one MP4 via FFmpeg.
 * [`decoder.py`](decoder.py) – FFmpeg helpers (`merge_video_audio`, device list). Also usable standalone: `python decoder.py merge video.mp4 audio.mp3`.
-
+* [`tests/`](tests/) – automated test suite (pytest, headless).
 
 
 </details>
@@ -246,11 +244,10 @@ This project showcases the **true power of Pygame** for modern desktop applicati
 - [x] Okay, okay - officially released!
 - [x] Played around with gemini-4-argon-high to see if it understands the code and can craft new visualizer modes.
 - [x] Simple and fast :D Zero Electron bloat + solid 60 FPS (perfect for live music halls, clubs, and big screens behind your turntables :D).
-- [ ] Coming soon: Native Full HD and 4K support for Live Mode and Video Exports.
+- [x] Native Full HD (1920 x 1080) video export with chapters and original audio. 4K and live capture support still coming.
 
 
 </details>
-
 
 ---
 
@@ -262,29 +259,4 @@ Feature for you all: Want your own custom effects? Just feed `main.py` to your f
 It will understand the structure immediately. Just keep it on a short leash - AI is stupid sometimes.
 > have fun 😸
 
-
-
-
-
 ---
-
-
-> [!WARNING]
-> **No official Apple support!** It might run on macOS, but honestly, I don't care.
-> Best experience on **Linux**. Works on **Windows** fine, too.
-
-
-### 🤝 Contributing
-
-This project is **open source**, and contributions are welcome\!
-Bug reports, feature suggestions, and pull requests are highly appreciated.
-
------
-
-### 📝 License
-
-Licensed under **AGPL 3.0**. See [LICENSE](LICENSE) for details.
-
-Credits: Checked with Claude today and find a solution after 1 year! Thx. Now its alife 😄
-> sorry dont have time befor. Readme.md updated by Claude Sonnet 5.5
-

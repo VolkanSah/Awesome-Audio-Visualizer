@@ -46,7 +46,7 @@ def test_r_selection_only_available_for_analyzed_file(app):
     assert not app.export_manager.is_recording
 
 
-def test_full_hd_native_render_all_nine_modes_and_screenshot(app, tmp_path):
+def test_full_hd_native_render_all_ten_modes_and_screenshot(app, tmp_path):
     ready_file(app)
     window = app.display_screen
     app.start_export((1920, 1080))
@@ -150,3 +150,42 @@ def test_device_menu_scroll_and_empty_list(app):
     assert 'Input 14' in spy.texts
     app.ui.draw_device_menu([], None, 50, 50)
     assert 'Keine Audio-Eingänge gefunden.' in spy.texts
+
+
+
+def test_g_opens_one_logo_editor_escape_cancels_then_exits(app, monkeypatch):
+    app.audio_mode = 'file'
+    app.clean_mode = True
+    opened = Mock(wraps=app.logo_editor.open)
+    app.logo_editor.open = opened
+    keys = (pygame.K_g, pygame.K_ESCAPE, pygame.K_ESCAPE)
+    events = iter([[pygame.event.Event(pygame.KEYDOWN, key=key)] for key in keys])
+    monkeypatch.setattr(pygame.event, 'get', lambda: next(events))
+    with pytest.raises(SystemExit):
+        app.run()
+    opened.assert_called_once_with()
+    assert not app.logo_editor.opened
+
+
+def test_logo_editor_blocked_while_recording(app):
+    app.export_manager.is_recording = True
+    app.open_logo_editor()
+    assert not app.logo_editor.opened
+
+
+def test_click_logo_button_opens_editor(app, monkeypatch):
+    app.audio_mode = 'file'
+    app.clean_mode = False
+    # Avoid unrelated audio-stat requirements of the lightweight test double.
+    app.draw_ui = Mock()
+    events = iter([
+        [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=app.logo_button_rect().center)],
+        [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE)],
+        [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE)],
+    ])
+    opened = Mock(wraps=app.logo_editor.open)
+    app.logo_editor.open = opened
+    monkeypatch.setattr(pygame.event, 'get', lambda: next(events))
+    with pytest.raises(SystemExit):
+        app.run()
+    opened.assert_called_once_with()
