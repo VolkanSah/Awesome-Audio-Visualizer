@@ -99,3 +99,27 @@ def test_plexus_beats_form_constellation(visual):
     for _ in range(120):
         draw(visual, 6, np.ones(1024) * 100)
     assert avg_distance() < before
+
+
+def test_custom_color_themes_visuals(visual):
+    class Design:
+        custom_color = (255, 100, 0)
+    visual.design = Design()
+    base = visual.get_color(0.5, 'fire')
+    light = visual.get_color(1.0, 'fire')
+    dark = visual.get_color(0.05, 'fire')
+    assert base == (255, 100, 0)
+    assert light == (255, 255, 255)
+    assert dark[0] < base[0] and dark[1] < base[1]
+    visual.design = None
+    assert visual.get_color(0.2, 'fire') == (170, 0, 0)
+
+
+def test_title_overlay_can_be_hidden():
+    import main
+    app = main.HotVisualizer.__new__(main.HotVisualizer)
+
+    class Design:
+        show_titles = False
+    app.design = Design()
+    assert app.draw_title_overlay() is None

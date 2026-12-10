@@ -1,8 +1,8 @@
 # 🎧 Awesome-Audio-Visualizer
-#### v. 1.2.0 
+#### v. 1.2.0
 ###### AI compatible - tested, works!
-> German verison, sorry.. soon multi lingua.. i craft always in german first.
-> 
+> German version, sorry.. soon multi lingua.. i craft always in german first.
+>
 Welcome to Awesome-Audio-Visualizer, an open-source tool that transforms audio into stunning visual effects.
 Born from passion, this project delivers a customizable and scalable visualizer that works for personal music, videos, and live streams.
 
@@ -10,19 +10,17 @@ This repo carries the current build. Full docs, screenshots and the guide live i
 
 ---
 
-Demo VIdeo with basic patterns: https://youtu.be/zMVC19nWoFY
-> see screenshot_folder for new draws 
+Demo Video with basic patterns: https://youtu.be/zMVC19nWoFY
+> see [docs/](docs/index.html) for screenshots of the new draws
 
 ---
 
 <details><summary>Why this project?</summary>
 
 Most existing visualizers are either closed-source or offer limited customization. My goal was to build a tool that is easy to use yet powerful enough to unleash your creativity.
-With this project, you can give your music a visual soul. Future updates will include features like video export and more unique effects – a **K-Pop artifact** is promised! 😉
+With this project, you can give your music a visual soul. Future updates will include more unique effects, a **K-Pop artifact** is promised! 😉
 
----
-
-#### Creative Freedom & Simple City Design
+### Creative Freedom & Simple City Design
 
 Most visualization projects force artists to fight proprietary codebases. Our **Simple City** design is the antidote. We built Awesome-Audio-Visualizer to be the most accessible, high-performance canvas for your creativity.
 
@@ -36,21 +34,17 @@ The complexity of system integration is handled by the **`detector.py`** and cor
 
 The logic is simple and contained:
 
-1.  **Isolated Functionality:** Every effect is isolated in its own method, following the simple naming convention: `draw_mode_X(self, fft_data)`.
+1.  **Isolated Functionality:** Every effect is isolated in its own method, following the simple naming convention: `draw_mode_N_name(self, fft_data, beat_detected=False)`.
 2.  **Focus on the Core:** You only need to focus on how the core **audio data input** (`fft_data`, a NumPy array of frequency amplitudes) translates into **visual output** (Pygame drawing commands on `self.screen`).
 3.  **AI Integration:** Your favorite AI can instantly generate new visual patterns because the required input/output specifications are clear and minimal. The AI doesn't need to touch the complicated audio, UI, or export logic.
 
 This design ensures that the path to **unleashing creativity is short and direct**, making this project the superior choice for visual artists who value **performance over complexity**.
-
-
 
 </details>
 
 ---
 
 <details><summary>🌟 Features </summary>
- 
-### 
 
 ### Visual Effects
 
@@ -93,7 +87,7 @@ Two input modes supported:
 
 ### Logo
 
-One logo, picked once, kept forever. The Pygame editor loads a single image (PNG, JPG, WEBP, BMP), shows a circular preview with drag and zoom (1x to 8x) and stores an own copy plus the crop in `assets/logos/`. Transparent PNGs stay transparent. The selected crop fills the motif instead of shrinking the whole image. Old V3 logo folders are not scanned anymore.
+One logo, picked once, kept forever. The Pygame editor loads a single image (PNG, JPG, WEBP, BMP), shows a circular preview with drag and zoom (1x to 8x) and stores an own copy plus the crop in `assets/logos/`. Transparent PNGs stay transparent. The selected crop fills the motif instead of shrinking the whole image. Old V3 logo folders are not scanned anymore. `U` shows or hides the logo, also during export.
 
 ### Track Titles and Contributors
 
@@ -101,7 +95,7 @@ Title and contributor text can be edited per song. The custom text feeds the on-
 
 ### Background
 
-One optional background image sits behind all visuals, inside the export too. Its own menu (key `X`) picks or removes the image, sets the dim overlay color and its intensity in percent, and chooses the plain backdrop color used when no image is set. The same menu resets everything, `Shift+X` toggles the image on and off. Images are stored as an own copy in `assets/backgrounds/`.
+One optional background image sits behind all visuals, inside the export too. Its own menu (key `X`) picks or removes the image, sets the dim overlay color and its intensity in percent, and chooses the plain backdrop color used when no image is set. The same menu resets everything, `Shift+X` toggles the image on and off. Images are stored as an own copy in `assets/backgrounds/`. Two bundled wallpapers live in `assets/wallpapers/`.
 
 ### Colors
 
@@ -113,8 +107,7 @@ Five built-in palettes on key `C`. `Shift+C` opens a swatch picker for one custo
 * Audio is muxed from the **original file(s)**, never re-recorded. Frame timing follows playback position, so video and audio stay in sync even if the machine renders slower or playback pauses.
 * Every song becomes an MP4 chapter (visible in VLC, mpv, ...).
 * Result: `exports/visualizer_<timestamp>.mp4` (an `ffmpeg_*.log` is kept only if something fails).
-* While exporting, playlist navigation and fullscreen are locked to keep the file consistent. Draw mode and color palette stay switchable mid-recording.
-
+* While exporting, playlist navigation and fullscreen are locked to keep the file consistent. Draw mode and color palette stay switchable mid-recording, as do the logo toggle (`U`) and the background toggle (`Shift+X`).
 
 </details>
 
@@ -153,19 +146,18 @@ The project is modular for better organization and maintainability:
 * [`main.py`](main.py) – Core logic and **`HotVisualizer`** class handling rendering and user interaction.
 * [`audio.py`](audio.py) – Audio processing and live audio stream handling via **`AudioDeviceManager`** and **`AudioProcessor`**.
 * [`fileprocessor.py`](fileprocessor.py) – Playlist, analysis, title/artist tags and playback with the **`FileProcessor`** class.
-* [`visual_assets.py`](visual_assets.py) – **`LogoLibrary`**: logo image, circular crop, bounded render cache.
+* [`visual_assets.py`](visual_assets.py) – **`LogoLibrary`**, **`BackgroundLibrary`** and **`DesignSettings`**: logo, background image and design choices, each with an owned copy plus json state.
 * [`logo_ui.py`](logo_ui.py) – **`LogoEditor`**: Pygame picker/crop UI for the single logo.
+* [`background_ui.py`](background_ui.py) – **`BackgroundMenu`** and **`ColorPicker`**: background dialog (image, overlay color and intensity, backdrop color) and the custom color swatches.
 * [`track_labels.py`](track_labels.py) – **`TrackLabels`** / **`TrackLabelEditor`**: per-song display labels for overlay and chapters.
 * [`mui.py`](mui.py) – UI-related logic: settings, menus, screenshot functionality via **`SettingsManager`**, **`UIManager`**, **`ScreenshotManager`**.
 * [`particle.py`](particle.py) – Defines the **`Particle`** class for the Beat Explosion mode.
-* [`detector.py`](detector.py) – Generates **`system_report.json`** with required FFmpeg/Audio paths -needed- based on OS (must run first for export to work).
+* [`detector.py`](detector.py) – Generates **`system_report.json`** with the FFmpeg and audio paths needed on your OS. Run it once at first start.
 * [`exporter.py`](exporter.py) – **`ExportManager`**: records frames, concatenates the original audio of all played songs, writes chapters and muxes everything into one MP4 via FFmpeg.
-* [`decoder.py`](decoder.py) – FFmpeg helpers (`merge_video_audio`, device list). Also usable standalone: `python decoder.py merge video.mp4 audio.mp3`.
+* [`decoder.py`](decoder.py) – FFmpeg helpers (`merge_video_audio`, `extract_audio`, device list). Also usable standalone: `python decoder.py merge video.mp4 audio.mp3`.
 * [`tests/`](tests/) – automated test suite (pytest, headless).
 
-
 </details>
-
 
 ---
 
@@ -175,8 +167,8 @@ Install the required dependencies via `pip`:
 
 ```bash
 pip install -r requirements.txt
-# or: pip install pygame numpy pyaudio librosa mutagen
-````
+# or: pip install pygame numpy pyaudio librosa mutagen soundfile imageio-ffmpeg
+```
 
 ### Detailed Dependencies:
 
@@ -185,7 +177,9 @@ pip install -r requirements.txt
   * `pyaudio` – Live audio input handling.
   * `librosa` – Advanced audio analysis functions.
   * `mutagen` – *(optional)* reads title/artist tags from MP3/FLAC/OGG.
-  * **FFmpeg** – needed for export. Run `detector.py` once, or just have `ffmpeg` in your PATH.
+  * `soundfile` – *(optional)* fast audio decoding for the analysis.
+  * `imageio-ffmpeg` – *(optional)* ships an FFmpeg binary that is picked up automatically when no system FFmpeg is found.
+  * **FFmpeg** – needed for export. Run `detector.py` once, have `ffmpeg` in your PATH, or rely on `imageio-ffmpeg`.
 
 #### **Note about `pyaudio`:**
 
@@ -218,16 +212,13 @@ If issues persist, use:
 pip install sounddevice
 ```
 
-to run
+### Run
 
-first time use * [`detector.py`](detector.py) – Generates **`system_report.json`** with required FFmpeg/Audio paths -needed
-than just start with python3 main.py and have fun
------
+First time use [`detector.py`](detector.py) once to generate `system_report.json` with the FFmpeg and audio paths, then just start with `python3 main.py` and have fun.
 
-
+---
 
 <details><summary>Why Pygame?</summary>
- 
 
  #### Performance That Actually Works!
 This project showcases the **true power of Pygame** for modern desktop applications:
@@ -257,7 +248,6 @@ This project showcases the **true power of Pygame** for modern desktop applicati
 - [x] Played around with gemini-4-argon-high to see if it understands the code and can craft new visualizer modes.
 - [x] Simple and fast :D Zero Electron bloat + solid 60 FPS (perfect for live music halls, clubs, and big screens behind your turntables :D).
 - [x] Native Full HD (1920 x 1080) video export with chapters and original audio. 4K and live capture support still coming. ( Ai agent Inivated, cause basics stands)
-
 
 </details>
 

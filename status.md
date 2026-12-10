@@ -67,3 +67,9 @@ gesperrt, damit keine Exportdatei gefährdet wird.
 - Draws in eigenen Ordner mit Autoload
 - Mehrsprachige Doku, wenn das Tool ganz fertig ist
 - Logo als schattiertes Solar-Wasserzeichen hinter der Synthwave-Sonne
+
+10. Release-Aufbereitung v1.2.0: README in die eigene Fassung des Autors
+    ueberfuehrt (Typos, Code-Fences und veraltete Stellen bereinigt,
+    Projektstruktur um background_ui.py und den aktuellen Stand ergaenzt),
+    requirements.txt vervollstaendigt, zwei Wallpapers unter
+    assets/wallpapers/ fuer den Space.

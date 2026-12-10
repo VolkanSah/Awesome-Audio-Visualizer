@@ -179,3 +179,58 @@ def test_background_toggle_persists_and_bad_dir_reports_error(tmp_path):
         assert not _BackgroundLibrary(blocked).apply(image)
     finally:
         _pygame.quit()
+
+
+def test_background_overlay_and_backdrop_settings(tmp_path):
+    image = _bg_setup(tmp_path)
+    try:
+        library = _BackgroundLibrary(tmp_path / 'bg')
+        assert library.apply(image)
+        assert library.set_overlay(color=(200, 30, 40), percent=25)
+        assert library.set_bg_color((5, 6, 7))
+        reloaded = _BackgroundLibrary(tmp_path / 'bg')
+        assert reloaded.overlay_color == (200, 30, 40)
+        assert reloaded.overlay_percent == 25
+        assert reloaded.bg_color == (5, 6, 7)
+        assert reloaded.set_overlay(percent=250)
+        assert reloaded.overlay_percent == 100
+        assert reloaded.set_bg_color((999, -5, 7))
+        assert reloaded.bg_color == (255, 0, 7)
+        assert reloaded.reset()
+        again = _BackgroundLibrary(tmp_path / 'bg')
+        assert again.source is None
+        assert again.overlay_percent == 55
+        assert again.overlay_color == (8, 10, 18)
+        assert again.bg_color == (10, 10, 20)
+    finally:
+        _pygame.quit()
+
+
+def test_design_settings_persist_and_reset(tmp_path):
+    from visual_assets import DesignSettings
+    design = DesignSettings(tmp_path)
+    assert design.custom_color is None and design.show_titles
+    design.custom_color = (12, 34, 56)
+    design.show_titles = False
+    assert design.save()
+    reloaded = DesignSettings(tmp_path)
+    assert reloaded.custom_color == (12, 34, 56)
+    assert reloaded.show_titles is False
+    reloaded.custom_color = None
+    reloaded.show_titles = True
+    assert reloaded.save()
+    assert DesignSettings(tmp_path).custom_color is None
+
+
+def test_logo_enable_after_disable(tmp_path):
+    image = _bg_setup(tmp_path)
+    try:
+        library = LogoLibrary(tmp_path / 'logos')
+        assert library.apply(image, {}, 'logo.png')
+        assert library.disable()
+        assert not library.enabled
+        assert library.enable()
+        assert library.enabled
+        assert library.image is not None
+    finally:
+        _pygame.quit()

@@ -3,3 +3,5 @@ numpy
 pyaudio
 librosa
 mutagen
+soundfile
+imageio-ffmpeg
