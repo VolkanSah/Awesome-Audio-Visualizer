@@ -1,5 +1,7 @@
 # 🎧 Awesome-Audio-Visualizer
 #### v. 1.2.0
+
+![AAV](screenshots/screenshot_20261210_214108.png)
 ###### AI compatible - tested, works!
 > German version, sorry.. soon multi lingua.. i craft always in german first.
 >
