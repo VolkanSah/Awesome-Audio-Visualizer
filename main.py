@@ -40,6 +40,7 @@ class HotVisualizer:
         self.screen_height = height
         self.screen = pygame.display.set_mode((self.screen_width, self.screen_height))
         pygame.display.set_caption("🔥 AWESOME AUDIO VISUALIZER 🔥")
+        self.display_screen = self.screen
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 36)
 
@@ -96,6 +97,9 @@ class HotVisualizer:
         self.notice = ""
         self.notice_until = 0
         self._last_export_status = ""
+        self._last_audio_error = ""
+        self.show_export_menu = False
+        self.export_selection = 0
 
         if start_paths:
             self.load_paths(start_paths, append=False)
@@ -239,33 +243,104 @@ class HotVisualizer:
                 pygame.draw.circle(self.screen, color, (int(x), int(y)), size)
 
     def draw_mode_3_beat_explosion(self, fft_data, beat_detected=False):
-        if beat_detected:
-            center_x, center_y = self.screen_width // 2, self.screen_height // 2
-            for _ in range(30):
-                angle = random.uniform(0, 2 * math.pi)
-                speed = random.uniform(5, 15)
-                vx, vy = speed * math.cos(angle), speed * math.sin(angle)
-                color = self.get_color(random.random(), self.palettes[self.color_palette_index])
-                self.particles.append(Particle(center_x, center_y, vx, vy, 120, color))
-            self.beat_flash = 30
+        """Frameless, segmented spectrum with peak hold; no particles or white flashes.
 
-        num_bars = min(len(fft_data), 100)
-        for i in range(num_bars):
-            amplitude = fft_data[i]
-            bar_height = int(amplitude * 2)
-            x1 = int(i * self.screen_width / num_bars)
-            x2 = int((i + 1) * self.screen_width / num_bars)
-            y = self.screen_height - bar_height
-            intensity = amplitude / 100
-            color = self.get_color(intensity, self.palettes[self.color_palette_index])
-            pygame.draw.rect(self.screen, color, (x1, y, max(1, x2 - x1 - 1), bar_height))
+        Keeps the existing mode interface and all five palettes. State is local to
+        this draw method, so audio analysis, playlists and export stay untouched.
+        """
+        width, height = self.screen_width, self.screen_height
+        bands = 64
+        now = time.perf_counter()
+        state = getattr(self, '_equalizer_state', None)
+        if state is None or state['size'] != (width, height):
+            state = self._equalizer_state = {
+                'size': (width, height), 'last_time': now,
+                'levels': np.zeros(bands), 'peaks': np.zeros(bands),
+                'hold': np.zeros(bands), 'velocity': np.zeros(bands), 'pulse': 0.0,
+                'glow': pygame.Surface((max(1, width // 4), max(1, height // 4)), pygame.SRCALPHA),
+                'glow_full': pygame.Surface((width, height), pygame.SRCALPHA),
+            }
+        dt = min(0.1, max(1.0 / 240, now - state['last_time']))
+        state['last_time'] = now
 
-        if self.beat_flash > 0:
-            overlay = pygame.Surface((self.screen_width, self.screen_height))
-            overlay.set_alpha(self.beat_flash * 3)
-            overlay.fill((255, 255, 255))
-            self.screen.blit(overlay, (0, 0))
-            self.beat_flash -= 1
+        spectrum = np.asarray(fft_data, dtype=float).ravel()
+        spectrum = np.clip(np.nan_to_num(spectrum, nan=0.0, posinf=100.0, neginf=0.0), 0, 120)
+        target = np.zeros(bands)
+        if spectrum.size:
+            # Log-spaced FFT bins give bass/mids room instead of using only the
+            # first 100 bins. Works with the existing file AND live FFT arrays.
+            edges = np.geomspace(2, spectrum.size + 1, bands + 1) - 1
+            bins = np.arange(spectrum.size)
+            for i in range(bands):
+                first = min(spectrum.size - 1, int(edges[i]))
+                last = min(spectrum.size, max(first + 1, int(edges[i + 1])))
+                band = spectrum[first:last]
+                value = (0.65 * np.mean(band) + 0.35 * np.max(band))
+                if edges[i + 1] - edges[i] < 1:
+                    value = np.interp((edges[i] + edges[i + 1]) * 0.5, bins, spectrum)
+                target[i] = value / 100.0
+        target = np.clip(target, 0, 1) ** 1.35
+        levels = state['levels']
+        response = np.where(target > levels, 0.035, 0.22)
+        levels += (target - levels) * (1 - np.exp(-dt / response))
+
+        peaks, hold, velocity = state['peaks'], state['hold'], state['velocity']
+        rising = levels >= peaks
+        hold[:] = np.where(rising, 0.24, np.maximum(0, hold - dt))
+        velocity[:] = np.where(rising, 0, velocity + dt * 0.85)
+        peaks[:] = np.where(rising, levels, np.maximum(levels, peaks - np.where(hold > 0, 0, velocity * dt)))
+        state['pulse'] = 1.0 if beat_detected else state['pulse'] * math.exp(-dt * 7)
+        pulse = state['pulse']
+
+        margin = int(width * 0.075)
+        chart_width = width - 2 * margin
+        baseline = int(height * 0.71)
+        max_height = max(1, int(height * 0.52))
+        pitch = chart_width / bands
+        bar_width = max(2, int(pitch * 0.73))
+        step = max(4, int(height * 0.008))
+        segment_height = max(2, step - max(1, step // 4))
+        palette = self.palettes[self.color_palette_index]
+        glow = state['glow']
+        glow.fill((0, 0, 0, 0))
+        gx, gy = glow.get_width() / width, glow.get_height() / height
+        for i, level in enumerate(levels):
+            if level < 0.006:
+                continue
+            x = margin + int((i + 0.5) * pitch - bar_width / 2)
+            bar_height = max(1, int(level * max_height))
+            color = self.get_color(0.45 + level * 0.45, palette)
+            pygame.draw.rect(glow, (*color, int(30 + pulse * 22)),
+                             (int((x - pitch * 0.25) * gx), int((baseline - bar_height) * gy),
+                              max(1, int(pitch * 1.2 * gx)), max(1, int((bar_height + 10) * gy))))
+        pygame.transform.smoothscale(glow, (width, height), state['glow_full'])
+        self.screen.blit(state['glow_full'], (0, 0))
+
+        # Compute the vertical gradient once per frame, not once per bar.
+        colors, reflections = [], []
+        for offset in range(0, max_height, step):
+            fraction = offset / max_height
+            raw = self.get_color(0.28 + fraction * 0.72, palette)
+            brightness = 0.72 + fraction * 0.24 + pulse * 0.04
+            color = tuple(int(c * brightness) for c in raw)
+            colors.append(color)
+            fade = 0.18 * max(0, 1 - offset / (height * 0.075)) ** 2
+            reflections.append(tuple(min(255, base + int(c * fade))
+                                     for c, base in zip(color, (10, 10, 20))))
+        cap_color = self.get_color(0.95, palette)
+        cap_color = tuple(min(255, int(c * 0.65 + 89)) for c in cap_color)
+        for i, level in enumerate(levels):
+            x = margin + int((i + 0.5) * pitch - bar_width / 2)
+            bar_height = int(level * max_height)
+            for j, offset in enumerate(range(0, bar_height, step)):
+                segment = min(segment_height, bar_height - offset)
+                pygame.draw.rect(self.screen, colors[j], (x, baseline - offset - segment, bar_width, segment))
+                # A short fading reflection leaves space for the file title.
+                if offset < height * 0.075:
+                    pygame.draw.rect(self.screen, reflections[j], (x, baseline + 6 + offset, bar_width, segment))
+            if peaks[i] > 0.012:
+                cap_y = baseline - int(peaks[i] * max_height) - max(2, step // 3)
+                pygame.draw.rect(self.screen, cap_color, (x, cap_y, bar_width, max(2, step // 3)))
 
     def draw_mode_4_matrix_rain(self, fft_data, beat_detected=False):
         for drop in self.matrix_drops:
@@ -522,7 +597,48 @@ class HotVisualizer:
             self.screen.blit(text2, (10, self.screen_height - 25))
 
     # ------------------------------------------------------------------ export
-    def start_export(self):
+    def export_sizes(self):
+        return [self.display_screen.get_size(), (1920, 1080)]
+
+    def request_export(self):
+        if self.export_manager.is_finalizing:
+            self.notify("Export wird noch fertiggestellt ...")
+            return
+        fp = self.file_processor
+        if self.audio_mode != "file" or not fp.is_analyzed or fp.loading:
+            self.notify("Export nur im File-Modus mit geladenem Track (A drücken).")
+            return
+        self.ui.show_settings = self.ui.show_device_menu = False
+        self.export_selection = 0
+        self.show_export_menu = True
+
+    def draw_export_menu(self):
+        if not self.show_export_menu:
+            return
+        w, h = self.display_screen.get_size()
+        panel = pygame.Surface((min(620, w), 190))
+        panel.fill((25, 25, 40))
+        width, height = self.export_sizes()[0]
+        lines = ["MP4-Export: Auflösung wählen",
+                 f"1: Aktuelle Größe ({width} x {height})",
+                 "2: Full HD (1920 x 1080)",
+                 "Pfeile / 1 / 2: wählen | Enter: starten | Esc: abbrechen"]
+        for i, line in enumerate(lines):
+            selected = i == self.export_selection + 1
+            color = (255, 210, 80) if selected else (230, 230, 240)
+            text = self.get_font(20 if i == 3 else 24).render(line, True, color)
+            panel.blit(text, (16, 14 + i * 40))
+        self.screen.blit(panel, ((w - panel.get_width()) // 2, (h - panel.get_height()) // 2))
+
+    def set_render_target(self, surface):
+        """Native export rendering; the OS window remains the preview, not the encoder source."""
+        self.screen = surface
+        self.screen_width, self.screen_height = surface.get_size()
+        self.ui.screen = surface
+        self.init_matrix()
+        self.init_plexus()
+
+    def start_export(self, size=None):
         fp = self.file_processor
         ex = self.export_manager
         if self.audio_mode != "file" or not fp.is_analyzed or fp.loading:
@@ -530,16 +646,26 @@ class HotVisualizer:
             return
         if self.ui.show_settings or self.ui.show_device_menu:
             self.ui.show_settings = self.ui.show_device_menu = False
-        w, h = self.screen.get_size()
-        if not ex.start(w, h):
+        size = size or self.display_screen.get_size()
+        try:
+            target = pygame.Surface(size).convert() if size != self.display_screen.get_size() else self.display_screen
+        except (pygame.error, MemoryError) as e:
+            self.notify(f"Exportfläche konnte nicht angelegt werden: {e}")
+            return
+        if not ex.start(*size):
             self.notify(ex.status)
             return
+        self.show_export_menu = False
+        if target is not self.screen:
+            self.set_render_target(target)
         fp.restart_track()   # export always starts at 0:00 of the current song
         self.notify("Export läuft: ab jetzt wird die Playlist bis zum Ende aufgenommen (E/R = stoppen)")
 
     def stop_export(self, natural_end=False):
         if self.export_manager.is_recording:
             self.export_manager.stop(natural_end)
+            if self.screen is not self.display_screen:
+                self.set_render_target(self.display_screen)
 
     def grab_export_frame(self):
         ex, fp = self.export_manager, self.file_processor
@@ -579,6 +705,8 @@ class HotVisualizer:
             menu_open = self.ui.show_settings or self.ui.show_device_menu
             recording = ex.is_recording
             for event in pygame.event.get():
+                recording = ex.is_recording
+                menu_open = self.ui.show_settings or self.ui.show_device_menu
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.DROPFILE:
@@ -587,14 +715,29 @@ class HotVisualizer:
                 elif event.type == pygame.KEYDOWN:
                     key = event.key
                     shift = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+                    if self.show_export_menu:
+                        if key in (pygame.K_ESCAPE, pygame.K_r, pygame.K_e):
+                            self.show_export_menu = False
+                        elif key in (pygame.K_1, pygame.K_KP1, pygame.K_UP, pygame.K_LEFT):
+                            self.export_selection = 0
+                        elif key in (pygame.K_2, pygame.K_KP2, pygame.K_DOWN, pygame.K_RIGHT):
+                            self.export_selection = 1
+                        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            self.start_export(self.export_sizes()[self.export_selection])
+                        continue
                     if key == pygame.K_ESCAPE:
                         if menu_open: self.ui.show_settings = self.ui.show_device_menu = False
                         else: running = False
                     elif key == pygame.K_TAB: self.ui.show_settings = not self.ui.show_settings; self.ui.show_device_menu = False
-                    elif key == pygame.K_d: self.ui.show_device_menu = not self.ui.show_device_menu; self.ui.show_settings = False
+                    elif key == pygame.K_d and self.audio_mode == "live":
+                        if not self.ui.show_device_menu:
+                            self.device_manager.devices = self.device_manager.get_audio_devices()
+                            self.ui.selected_menu_item = 0
+                        self.ui.show_device_menu = not self.ui.show_device_menu
+                        self.ui.show_settings = False
                     elif key == pygame.K_r:
                         if recording: self.stop_export()
-                        else: self.start_export()
+                        else: self.request_export()
                     elif key == pygame.K_e: self.stop_export()
                     elif key == pygame.K_SPACE and not menu_open: self.mode = (self.mode + 1) % len(self.mode_names)
                     elif key == pygame.K_c and not menu_open: self.color_palette_index = (self.color_palette_index + 1) % len(self.palettes)
@@ -607,6 +750,7 @@ class HotVisualizer:
                         else:
                             fullscreen = not fullscreen
                             self.screen = pygame.display.set_mode((0, 0) if fullscreen else (1200, 800), pygame.FULLSCREEN if fullscreen else 0)
+                            self.display_screen = self.screen
                             self.screen_width, self.screen_height = self.screen.get_size()
                             self.ui.screen = self.screen
                             self.init_matrix()
@@ -619,7 +763,7 @@ class HotVisualizer:
                     elif key == pygame.K_o: self.settings.show_audio_info = not self.settings.show_audio_info
                     elif key == pygame.K_l:
                         if recording: self.notify("Während des Exports nicht möglich (E = Export stoppen).")
-                        elif self.audio_mode != "live":
+                        else:
                             fp.stop()
                             self.audio_mode = "live"
                             self.audio_processor.start_stream()
@@ -642,15 +786,19 @@ class HotVisualizer:
                         else: fp.prev_track()
                     elif self.ui.show_device_menu:
                         if key == pygame.K_UP: self.ui.selected_menu_item = max(0, self.ui.selected_menu_item - 1)
-                        elif key == pygame.K_DOWN: self.ui.selected_menu_item = min(len(self.device_manager.devices) - 1, self.ui.selected_menu_item + 1)
+                        elif key == pygame.K_DOWN: self.ui.selected_menu_item = max(0, min(len(self.device_manager.devices) - 1, self.ui.selected_menu_item + 1))
                         elif key == pygame.K_RETURN:
-                            if self.ui.selected_menu_item < len(self.device_manager.devices):
+                            if 0 <= self.ui.selected_menu_item < len(self.device_manager.devices):
                                 new_idx = self.device_manager.devices[self.ui.selected_menu_item]['index']
                                 self.audio_processor.change_device(new_idx); self.ui.show_device_menu = False
 
             # ---- audio source
             if self.audio_mode == "live":
                 fft_data, beat_detected, _, _ = self.audio_processor.get_all_audio_data()
+                if self.audio_processor.last_error != self._last_audio_error:
+                    self._last_audio_error = self.audio_processor.last_error
+                    if self._last_audio_error:
+                        self.notify(self._last_audio_error, 12)
                 active_processor = self.audio_processor
             else:
                 fp.update()
@@ -688,7 +836,10 @@ class HotVisualizer:
             self.ui.draw_device_menu(self.device_manager.devices, current_device_idx, 50, 50)
             self.ui.draw_settings_overlay(self.settings, self.audio_processor)
             self.draw_status_overlays()
+            self.draw_export_menu()
 
+            if self.screen is not self.display_screen:
+                pygame.transform.smoothscale(self.screen, self.display_screen.get_size(), self.display_screen)
             pygame.display.flip()
             self.clock.tick(60)
             self.time += 1
@@ -697,7 +848,7 @@ class HotVisualizer:
         if ex.is_recording:
             ex.stop()
         ex.wait()
-        self.audio_processor.stop()
+        self.audio_processor.close()
         fp.stop()
         self.device_manager.close()
         pygame.quit()

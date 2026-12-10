@@ -54,15 +54,20 @@ class UIManager:
     def draw_device_menu(self, devices, current_device_index, x, y):
         if not self.show_device_menu:
             return
-        menu_height = min(300, len(devices) * 25 + 40)
+        menu_height = min(300, max(1, len(devices)) * 25 + 50)
         menu_rect = pygame.Rect(x, y, 400, menu_height)
         pygame.draw.rect(self.screen, (30, 30, 30), menu_rect)
         pygame.draw.rect(self.screen, (100, 100, 100), menu_rect, 2)
         title = self.font.render("Audio Device Selection", True, (255, 255, 255))
         self.screen.blit(title, (x + 10, y + 10))
         
-        for i, device in enumerate(devices[:10]):
-            device_y = y + 40 + i * 25
+        if not devices:
+            text = self.small_font.render("Keine Audio-Eingänge gefunden.", True, (255, 200, 80))
+            self.screen.blit(text, (x + 10, y + 40))
+        first = max(0, min(self.selected_menu_item - 9, len(devices) - 10))
+        for i in range(first, min(first + 10, len(devices))):
+            device = devices[i]
+            device_y = y + 40 + (i - first) * 25
             is_current = device['index'] == current_device_index
             is_selected = i == self.selected_menu_item
             if is_selected:

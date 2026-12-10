@@ -19,6 +19,7 @@ import os
 import platform
 import tempfile
 from datetime import datetime
+from decoder import get_live_audio_config
 
 def check_workdir_writable():
     """Check if current working directory is writable"""
@@ -372,6 +373,18 @@ def run_system_check():
     print("Detecting audio devices and creating endpoints...")
     audio_devices = get_audio_devices()
     report['audio_devices'] = audio_devices
+
+    # Same capture backend and normalization as audio.py. Hardware inventories
+    # and FFmpeg device names above are not interchangeable with PyAudio indices.
+    print("Checking microphone / line-in inputs for live mode...")
+    report['live_capture'] = get_live_audio_config()
+    live = report['live_capture']
+    if live['error']:
+        print(f"  Live input: {live['error']}")
+    else:
+        for device in live['devices']:
+            print(f"  [{device['index']}] {device['name']} "
+                  f"({device['channels']} ch, {device['sample_rate']} Hz)")
     
     if audio_devices['microphones']:
         print(f"✓ Found {len(audio_devices['microphones'])} audio input device(s):")

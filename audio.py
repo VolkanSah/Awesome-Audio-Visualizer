@@ -9,12 +9,10 @@
 # -----------------------------------------------------------------------------
 import pyaudio
 import numpy as np
-import threading
+import time
 
-# In audio.py
 from collections import deque
-
-# ... rest of code ...?
+from decoder import get_live_audio_config, get_live_input_format
 
 class AudioDeviceManager:
     def __init__(self):
@@ -23,28 +21,11 @@ class AudioDeviceManager:
 
     def get_audio_devices(self):
         """Fetches all available audio input devices."""
-        devices = []
-        for i in range(self.p.get_device_count()):
-            try:
-                device_info = self.p.get_device_info_by_index(i)
-                if device_info['maxInputChannels'] > 0:
-                    devices.append({
-                        'index': i,
-                        'name': device_info['name'],
-                        'channels': device_info['maxInputChannels'],
-                        'sample_rate': int(device_info['defaultSampleRate'])
-                    })
-            except:
-                continue
-        return devices
+        return get_live_audio_config(self.p)['devices']
 
     def get_default_device(self):
-        """Returns the default audio input device index."""
-        try:
-            default_info = self.p.get_default_input_device_info()
-            return default_info['index']
-        except:
-            return 0 if self.devices else None
+        """Returns a current capture index, not an index from a different backend."""
+        return get_live_audio_config(self.p)['default_input_index']
 
     def close(self):
         self.p.terminate()
@@ -56,6 +37,7 @@ class AudioProcessor:
         self.channels = channels
         self.rate = rate
         self.device_index = device_index
+        self.last_error = ""
         
         self.p = pyaudio.PyAudio()
         self.stream = None
@@ -76,11 +58,13 @@ class AudioProcessor:
 
     def start_stream(self):
         """Starts or restarts the audio stream."""
+        self.stop()
+        self.last_error = ""
         try:
-            if self.stream and self.stream.is_active():
-                self.stream.stop_stream()
-                self.stream.close()
-            
+            info = get_live_input_format(
+                self.p, self.device_index, self.format, self.rate, self.channels)
+            self.device_index = info['index']
+            self.rate, self.channels = info['rate'], info['channels']
             self.stream = self.p.open(
                 format=self.format,
                 channels=self.channels,
@@ -89,16 +73,22 @@ class AudioProcessor:
                 input_device_index=self.device_index,
                 frames_per_buffer=self.chunk_size
             )
+            self.fft_history.clear()
+            self.bass_history.clear()
             self.is_active = True
-            print(f"Audio stream started for device index: {self.device_index}")
+            print(f"Audio stream: {info['name']} ({self.rate} Hz, {self.channels} ch)")
         except Exception as e:
-            print(f"Error starting audio stream: {e}")
-            self.is_active = False
-            
+            self.stop()
+            self.last_error = (f"Live-Audio konnte nicht gestartet werden: {e}. "
+                               "D: Eingang wählen, L: erneut versuchen. "
+                               "Windows: Mikrofonzugriff für Desktop-Apps prüfen.")
+            print(self.last_error)
+        return self.is_active
+
     def change_device(self, device_index):
         """Changes the audio input device."""
         self.device_index = device_index
-        self.start_stream()
+        return self.start_stream()
 
     def get_all_audio_data(self):
         if not self.is_active or not self.stream:
@@ -106,7 +96,22 @@ class AudioProcessor:
         
         try:
             data = self.stream.read(self.chunk_size, exception_on_overflow=False)
-            audio_data = np.frombuffer(data, dtype=np.int16)
+            # Convert BEFORE squaring (int16 multiplication otherwise overflows).
+            dtype, scale = {
+                pyaudio.paInt16: (np.int16, 1.0),
+                pyaudio.paInt32: (np.int32, 32768.0 / 2147483648.0),
+                pyaudio.paFloat32: (np.float32, 32768.0),
+                pyaudio.paInt8: (np.int8, 256.0),
+                pyaudio.paUInt8: (np.uint8, 256.0),
+            }.get(self.format, (None, None))
+            if dtype is None:
+                raise ValueError("Nicht unterstütztes Analyseformat (z.B. 24-bit); bitte Int16 nutzen.")
+            samples = np.frombuffer(data, dtype=dtype).astype(np.float64)
+            if self.format == pyaudio.paUInt8:
+                samples -= 128
+            audio_data = (samples * scale).reshape(-1, self.channels).mean(axis=1)
+            if len(audio_data) != self.chunk_size:
+                raise ValueError("Unvollständiger Audio-Block vom Eingabegerät.")
             
             windowed_data = audio_data * np.hanning(len(audio_data))
             fft_raw = np.abs(np.fft.fft(windowed_data))[:self.chunk_size // 2]
@@ -139,7 +144,10 @@ class AudioProcessor:
                 
             return smoothed_fft, is_beat, self.current_level, self.peak_level
             
-        except IOError:
+        except (OSError, ValueError) as e:
+            self.stop()
+            self.last_error = f"Live-Audio unterbrochen: {e}. D: Eingang wählen, L: erneut versuchen."
+            print(self.last_error)
             return np.zeros(self.chunk_size // 2), False, 0, 0
 
     def get_beat_stats(self):
@@ -147,7 +155,22 @@ class AudioProcessor:
 
     def stop(self):
         """Closes the audio stream."""
-        if self.stream:
-            self.stream.stop_stream()
-            self.stream.close()
+        stream, self.stream = self.stream, None
         self.is_active = False
+        self.current_level = self.peak_level = 0
+        if stream is not None:
+            try:
+                if stream.is_active():
+                    stream.stop_stream()
+            except OSError:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+    def close(self):
+        """Final shutdown; stop() alone allows a later switch back to live input."""
+        self.stop()
+        self.p.terminate()

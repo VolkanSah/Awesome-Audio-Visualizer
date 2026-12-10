@@ -109,6 +109,71 @@ def get_device_by_name(device_name):
     
     return None
 
+def get_live_audio_config(portaudio=None):
+    """Actual capture inputs for both detector and live mode; never map WMI/DirectShow IDs to PyAudio.
+
+    A saved report is a snapshot. Query current PortAudio indices after USB or OS changes.
+    Passing an existing PyAudio instance leaves ownership with the caller.
+    """
+    owned = portaudio is None
+    result = {"devices": [], "default_input_index": None, "error": None}
+    try:
+        if owned:
+            import pyaudio
+            portaudio = pyaudio.PyAudio()
+        for index in range(portaudio.get_device_count()):
+            try:
+                info = portaudio.get_device_info_by_index(index)
+                if int(info['maxInputChannels']) > 0:
+                    result['devices'].append({
+                        'index': index, 'name': info['name'],
+                        'channels': int(info['maxInputChannels']),
+                        'sample_rate': int(info['defaultSampleRate']),
+                        'host_api_index': info.get('hostApi'),
+                    })
+            except (OSError, ValueError, KeyError):
+                continue
+        try:
+            default = int(portaudio.get_default_input_device_info()['index'])
+        except (OSError, ValueError, KeyError):
+            default = None
+        indices = [d['index'] for d in result['devices']]
+        result['default_input_index'] = default if default in indices else (indices[0] if indices else None)
+        if not result['devices']:
+            result['error'] = "Keine Mikrofon-/Line-in-Eingänge über PortAudio gefunden."
+    except Exception as e:
+        result['error'] = str(e)
+    finally:
+        if owned and portaudio is not None:
+            portaudio.terminate()
+    return result
+
+
+def get_live_input_format(portaudio, device_index, sample_format, rate=44100, channels=1):
+    """Resolve current device settings centrally, without per-OS capture branches."""
+    info = (portaudio.get_default_input_device_info() if device_index is None
+            else portaudio.get_device_info_by_index(device_index))
+    index = int(info['index'])
+    max_channels = int(info['maxInputChannels'])
+    if max_channels < 1:
+        raise ValueError("Das gewählte Gerät hat keinen Audio-Eingang.")
+    rates = dict.fromkeys((rate, int(info['defaultSampleRate']), 48000, 44100))
+    counts = dict.fromkeys((channels, 1, min(2, max_channels)))
+    for candidate_rate in rates:
+        for count in counts:
+            if not 1 <= count <= max_channels:
+                continue
+            try:
+                if portaudio.is_format_supported(
+                        candidate_rate, input_device=index,
+                        input_channels=count, input_format=sample_format):
+                    return {'index': index, 'name': info['name'],
+                            'rate': candidate_rate, 'channels': count}
+            except (ValueError, OSError):
+                continue
+    raise ValueError("Keine unterstützte Samplerate/Kanalzahl gefunden.")
+
+
 # Merge Video + Audio
 def merge_video_audio(video_path, audio_path, output_path=None):
     """Merge video and audio files using FFmpeg"""
@@ -203,6 +268,16 @@ def record_from_device(device_endpoint_id, duration=10, output_file=None):
     else:
         return {"status": "error", "message": "No FFmpeg identifier available for this device"}
 
+def run_automatic_setup():
+    """No-argument entry point: reuse the detector, do not duplicate system checks."""
+    from detector import run_system_check, print_summary
+    if not run_system_check():
+        print("Systemprüfung fehlgeschlagen. Bitte die Meldungen oben prüfen.")
+        return False
+    print_summary()
+    return True
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Video/Audio processing with device endpoint support.")
     
@@ -238,4 +313,6 @@ if __name__ == '__main__':
         print(json.dumps(result, indent=2))
         
     else:
-        parser.print_help()
+        # A normal start needs no commands: detect everything and write the report.
+        if not run_automatic_setup():
+            raise SystemExit(1)

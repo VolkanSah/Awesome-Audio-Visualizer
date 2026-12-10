@@ -90,9 +90,25 @@ Two input modes supported:
 * **Clean view** (`H`) – hides all data (FPS, meters, beats, help text). Only the visualization and the **song title + artist** remain.
   Title/artist are read from the file tags (install `mutagen`), otherwise from the file name (`Artist - Title.mp3`).
 
+#### Export-Auflösung und Live-Eingänge (lokaler Patch)
+
+* Im **File-Modus** öffnet `R` zunächst die Auflösungswahl: `1` = aktuelle
+  Fenstergröße, `2` = **Full HD, 1920 × 1080**, `Enter` = Export starten,
+  `Esc` = Auswahl abbrechen. Während einer Aufnahme stoppt `R` weiterhin den Export.
+* Bei Full HD werden die Visuals direkt auf einer 1920×1080-Fläche gezeichnet;
+  nur die Vorschau wird an das unveränderte Fenster angepasst. Kein Hochskalieren
+  eines kleineren Exportbildes. Original-Audio, Playlist und Kapitel bleiben erhalten.
+* Im **Live-Modus** aktualisiert `D` die Liste der vom System bereitgestellten
+  Eingänge (Mikrofon/Line-in). `L` wechselt zurück bzw. versucht den Eingang erneut zu öffnen.
+* `decoder.py` startet **ohne Argumente automatisch die Systemprüfung** und schreibt
+  `system_report.json`. Die bisherigen Spezialbefehle bleiben optional.
+* `decoder.py` bündelt die aktuelle PortAudio-Eingangsliste und Formatprüfung.
+  `detector.py` ergänzt damit `live_capture` im Report; bestehende Reportfelder bleiben erhalten.
+* Details, Änderungen und Windows-Testablauf: [PATCH_NOTES_DE.md](PATCH_NOTES_DE.md).
+
 #### 🎥 Export (one MP4: video + original audio + chapters)
 
-* `R` starts the export **from the beginning of the current song** and records the playlist until the end. `E` (or `R` again) stops it early.
+* `R` opens the resolution selector; `Enter` starts the export **from the beginning of the current song** and records the playlist until the end. `E` (or `R` again) stops it early.
 * The exported video always shows only the visualization + title/artist (no UI), the REC indicator is for your eyes only.
 * Audio is the **original file(s)**, not a microphone recording. Video and audio stay in sync even if your PC renders below 60 FPS or you pause.
 * Every song becomes an MP4 **chapter** (visible in VLC, mpv, ...).
@@ -122,7 +138,7 @@ Two input modes supported:
 | `TAB` | **Settings** | Opens an advanced settings menu. |
 | `D` | **Device Menu** | Select an audio input device. *(Live mode only)* |
 | `Q` / `W` | **Beat Sensitivity** | Adjusts beat detection sensitivity. *(Live mode only)* |
-| `R` | **Export** | Start/stop MP4 export. *(File mode only)* |
+| `R` | **Export** | Choose resolution, then Enter to start; R again stops. *(File mode only)* |
 | `E` | **Stop export** | Stops a running export. |
 | `ESC` | **Exit** | Closes the program or the active settings/device menu. |
 
