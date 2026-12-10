@@ -1,0 +1,57 @@
+# Status: was bisher geschah
+
+## Übergabe an die KI
+
+10.12.2026: Volkan Sah übergibt Awesome-Audio-Visualizer v1.1.0 (eigener Code,
+Stand GitHub) an die KI. Ausgangslage: fertiger Live-Visualizer mit Playlist,
+Beat-Erkennung, neun Draws und Grundexport. Das feste Regelwerk des Codes
+(Audio, Playlist, Export-Sperren) bleibt Grundlage für alles, was folgt.
+
+## Was zusammen entstand (10.12.2026)
+
+Reihenfolge der Arbeit:
+
+1. Export und Grundlagen: native 1080p-Auswahl beim File-Export, FFmpeg-Mux mit
+   Originalaudio und MP4-Kapiteln, automatische Systemerkennung in decoder.py,
+   Live-Eingänge aufgeräumt. Kapitel und Playlist blieben unverändert.
+2. Beat Explosion wurde zum 64-Band-Equalizer (abgenommen, seither unverändert).
+3. Visual Suite: acht Draws überarbeitet, fünf Farbpaletten, Synthwave Grid als
+   eigener Charakter-Draw.
+4. Logo-UI: genau ein Bild auswählen, runder Zuschnitt mit Zoom und Verschieben,
+   gespeichert und wiederhergestellt beim Start. Transparente PNGs bleiben
+   transparent.
+5. Titel und Mitwirkende: pro Lied editierbar, für Anzeige und MP4-Kapitel.
+   Audio und Tags werden nie angefasst.
+6. Draw-Refresh: Waveform Tunnel und Liquid Core raus, Radial und Mirrored
+   Equalizer neu (Geschwister des Equalizers), Frequency Spiral neu gemischt,
+   Cyber Plexus tanzt nach Beat, Joy-Waves schlagen aus.
+7. Abschluss: beide Synthwaves im Programm (Original des Autors mit
+   Logo-Unterstützung, Neuversion ohne Bodenbeben), Doku als GitHub-Pages-Site,
+   README nur technisch, diese status.md.
+
+## Aufteilung
+
+Überwiegend UI und Visual Design, ja: zehn Draws, zwei Pygame-Editoren
+(Logo, Titel), Bedienoberfläche, Vorschau-Seite und Dazu technische
+Grundlagen, die unsichtbar tragen: 1080p-Export-Pipeline, FFmpeg-Mux,
+Kapitelschreiben, Decoder-Erkennung, 105 automatisierte Tests.
+Nicht angefasst: Audio-Analyse, Playlist-Logik und die Export-Sperren aus dem
+Original. Draw und Farbe bleiben während der Aufnahme wechselbar, alles andere
+gesperrt, damit keine Exportdatei gefährdet wird.
+
+## Prüfung
+
+- 105 automatisierte Tests (pytest, headless, inklusive echtem 1080p-MP4-Decode)
+- Circular Bars, Beat Explosion und Matrix Rain per AST gegen den Ursprungsstand
+  geprüft, unverändert
+- Synthwave Classic inhaltsgleich mit dem Original des Autors, plus Logo
+- Kein Windows-Hardwaretest, kein FPS-Benchmark, kein Live-Test mit echtem
+  System-Ton (Eingang war Mikrofon/Line-in)
+
+## Offene Ideen
+
+- Logo als schattiertes Solar-Wasserzeichen hinter der Synthwave-Sonne
+- Mehr Farbthemes für Taste C
+- Große Pygame-Bedienoberfläche (Transport, Playlist, Export)
+- Draws in eigenen Ordner mit Autoload
+- Mehrsprachige Doku, wenn das Tool ganz fertig ist
