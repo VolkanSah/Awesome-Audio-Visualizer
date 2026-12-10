@@ -10,7 +10,7 @@ This repo carries the current build. Full docs, screenshots and the guide live i
 
 ---
 
-Demo Video with basic patterns: https://youtu.be/zMVC19nWoFY
+Demo Video with old patterns: https://youtu.be/zMVC19nWoFY
 > see [docs/](docs/index.html) for screenshots of the new draws
 
 ---
