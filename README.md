@@ -1,9 +1,9 @@
 # 🎧 Awesome-Audio-Visualizer
-#### v. 1.1.0 
-###### AI compatible - teste, works!
+#### v. 1.2.0 
+###### AI compatible - tested, works!
 > German verison, sorry.. soon multi lingua.. i craft always in german first.
 > 
- Welcome to Awesome-Audio-Visualizer, an open-source tool that transforms audio into stunning visual effects.
+Welcome to Awesome-Audio-Visualizer, an open-source tool that transforms audio into stunning visual effects.
 Born from passion, this project delivers a customizable and scalable visualizer that works for personal music, videos, and live streams.
 
 This repo carries the current build. Full docs, screenshots and the guide live in [docs/](docs/index.html), ready for GitHub Pages. Project history and handover notes: [status.md](status.md).
@@ -15,14 +15,14 @@ Demo VIdeo with basic patterns: https://youtu.be/zMVC19nWoFY
 
 ---
 
-<details><summary>💡 Why this project?</summary>
+<details><summary>Why this project?</summary>
 
 Most existing visualizers are either closed-source or offer limited customization. My goal was to build a tool that is easy to use yet powerful enough to unleash your creativity.
 With this project, you can give your music a visual soul. Future updates will include features like video export and more unique effects – a **K-Pop artifact** is promised! 😉
 
 ---
 
-#### 🎨 Creative Freedom & Simple City Design
+#### Creative Freedom & Simple City Design
 
 Most visualization projects force artists to fight proprietary codebases. Our **Simple City** design is the antidote. We built Awesome-Audio-Visualizer to be the most accessible, high-performance canvas for your creativity.
 
@@ -218,7 +218,12 @@ If issues persist, use:
 pip install sounddevice
 ```
 
+to run
+
+first time use * [`detector.py`](detector.py) – Generates **`system_report.json`** with required FFmpeg/Audio paths -needed
+than just start with python3 main.py and have fun
 -----
+
 
 
 <details><summary>Why Pygame?</summary>
@@ -251,7 +256,7 @@ This project showcases the **true power of Pygame** for modern desktop applicati
 - [x] Okay, okay - officially released!
 - [x] Played around with gemini-4-argon-high to see if it understands the code and can craft new visualizer modes.
 - [x] Simple and fast :D Zero Electron bloat + solid 60 FPS (perfect for live music halls, clubs, and big screens behind your turntables :D).
-- [x] Native Full HD (1920 x 1080) video export with chapters and original audio. 4K and live capture support still coming.
+- [x] Native Full HD (1920 x 1080) video export with chapters and original audio. 4K and live capture support still coming. ( Ai agent Inivated, cause basics stands)
 
 
 </details>
