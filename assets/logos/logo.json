@@ -1,9 +1,9 @@
 {
   "crop": {
-    "zoom": 1.0,
+    "zoom": 1.18,
     "cx": 0.5,
     "cy": 0.5
   },
-  "name": "avv.jpg",
+  "name": "logo-source.png",
   "enabled": true
 }

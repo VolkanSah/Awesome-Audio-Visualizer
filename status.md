@@ -25,9 +25,14 @@ Reihenfolge der Arbeit:
 6. Draw-Refresh: Waveform Tunnel und Liquid Core raus, Radial und Mirrored
    Equalizer neu (Geschwister des Equalizers), Frequency Spiral neu gemischt,
    Cyber Plexus tanzt nach Beat, Joy-Waves schlagen aus.
-7. Abschluss: beide Synthwaves im Programm (Original des Autors mit
-   Logo-Unterstützung, Neuversion ohne Bodenbeben), Doku als GitHub-Pages-Site,
+7. Abschluss: dein Synthwave Grid bleibt als einzige Synthwave (Original des
+   Autors, mit Logo-Unterstützung auf der Sonne), Doku als GitHub-Pages-Site,
    README nur technisch, diese status.md.
+8. Feinschliff nach dem Praxistest: MP4/M4A-Dateien laden (nur die Tonspur wird
+   verarbeitet), optionaler Hintergrund hinter allen Visuals, scharfe
+   Exportqualitaet (H.264 crf 15), unverzerrte Vorschau beim Export
+   (Letterbox statt Stauchen), dazu die Logo-Quetschung endgueltig geklaert:
+   das Logo war nie verzerrt, nur die 16:9-auf-3:2-Vorschau.
 
 ## Aufteilung
 
@@ -41,17 +46,18 @@ gesperrt, damit keine Exportdatei gefährdet wird.
 
 ## Prüfung
 
-- 105 automatisierte Tests (pytest, headless, inklusive echtem 1080p-MP4-Decode)
+- 108 automatisierte Tests (pytest, headless, inklusive echtem 1080p-MP4-Decode)
 - Circular Bars, Beat Explosion und Matrix Rain per AST gegen den Ursprungsstand
   geprüft, unverändert
-- Synthwave Classic inhaltsgleich mit dem Original des Autors, plus Logo
+- Synthwave Grid inhaltsgleich mit dem Original des Autors, plus Logo
+- Logo-Kreis im dekodierten MP4 gemessen: rund (193 x 192 px), keine Verzerrung
 - Kein Windows-Hardwaretest, kein FPS-Benchmark, kein Live-Test mit echtem
   System-Ton (Eingang war Mikrofon/Line-in)
 
-## Offene Ideen
+## Offene Idee
 
-- Logo als schattiertes Solar-Wasserzeichen hinter der Synthwave-Sonne
 - Mehr Farbthemes für Taste C
 - Große Pygame-Bedienoberfläche (Transport, Playlist, Export)
 - Draws in eigenen Ordner mit Autoload
 - Mehrsprachige Doku, wenn das Tool ganz fertig ist
+- Logo als schattiertes Solar-Wasserzeichen hinter der Synthwave-Sonne

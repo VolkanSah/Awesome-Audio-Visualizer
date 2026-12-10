@@ -316,3 +316,37 @@ if __name__ == '__main__':
         # A normal start needs no commands: detect everything and write the report.
         if not run_automatic_setup():
             raise SystemExit(1)
+
+
+def extract_audio(path, out_path=None):
+    """Decode the audio track of any media file (mp4/m4a/...) to a wav file.
+    Only the sound is taken, video frames are ignored. Uses the same FFmpeg
+    discovery as the exporter (system_report.json -> PATH -> imageio-ffmpeg).
+    """
+    import hashlib
+    import shutil as _shutil
+    import subprocess as _subprocess
+    import tempfile as _tempfile
+    try:
+        ffmpeg = get_ffmpeg_path()
+    except (FileNotFoundError, OSError, ValueError):
+        ffmpeg = _shutil.which('ffmpeg')
+        if not ffmpeg:
+            try:
+                import imageio_ffmpeg
+                ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            except Exception as exc:
+                raise RuntimeError('FFmpeg fuer Audio-Extraction nicht gefunden: ' + str(exc))
+    if out_path is None:
+        source = os.path.abspath(path)
+        stamp = os.stat(path)
+        digest = hashlib.sha1(f'{source}|{stamp.st_mtime}|{stamp.st_size}'.encode()).hexdigest()[:16]
+        out_path = os.path.join(_tempfile.gettempdir(), f'aav_audio_{digest}.wav')
+    if os.path.exists(out_path):
+        return out_path
+    cmd = [ffmpeg, '-y', '-loglevel', 'error', '-i', path, '-vn',
+           '-ac', '2', '-ar', '44100', '-c:a', 'pcm_s16le', out_path]
+    result = _subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if result.returncode != 0 or not os.path.exists(out_path):
+        raise RuntimeError(f'Audio konnte nicht extrahiert werden: {(result.stderr or '').strip()[:200]}')
+    return out_path

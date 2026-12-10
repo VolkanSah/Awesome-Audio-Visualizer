@@ -123,3 +123,92 @@ class LogoLibrary:
         sprite.set_alpha(max(0, min(255, int(alpha))))
         screen.blit(sprite, sprite.get_rect(center=(round(center[0]), round(center[1]))))
         return True
+
+
+class BackgroundLibrary:
+    """One optional background image, cover-fitted and dimmed so the visuals
+    stay readable. Same persistence idea as the logo: owned copy + json."""
+
+    def __init__(self, directory=None):
+        self.directory = Path(directory) if directory is not None else Path(__file__).resolve().parent / 'assets' / 'backgrounds'
+        self.source = None
+        self.name = ''
+        self.enabled = True
+        self.error = ''
+        self._cache = {}
+        self._load_saved()
+
+    def _load_saved(self):
+        path = self.directory / 'bg-source.png'
+        if not path.exists():
+            return
+        try:
+            self.source = load_logo_image(path)
+            config_path = self.directory / 'bg.json'
+            config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
+            if not isinstance(config, dict):
+                raise ValueError('Ungueltige Hintergrund-Einstellungen.')
+            self.name = str(config.get('name') or 'Hintergrund')
+            self.enabled = bool(config.get('enabled', True))
+        except (pygame.error, OSError, ValueError, TypeError, AttributeError) as exc:
+            self.error = str(exc)
+
+    def _write_config(self):
+        config = {'name': self.name, 'enabled': bool(self.enabled)}
+        self.directory.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile('w', dir=self.directory, encoding='utf-8',
+                                             prefix='.bg-', suffix='.json', delete=False) as output:
+                temporary = output.name
+                json.dump(config, output, indent=2)
+            os.replace(temporary, self.directory / 'bg.json')
+        finally:
+            if temporary and os.path.exists(temporary):
+                os.unlink(temporary)
+
+    def apply(self, source, name='Hintergrund', enabled=True):
+        try:
+            if source is None:
+                raise ValueError('Bitte zuerst ein Bild auswaehlen.')
+            self.directory.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix='.bg-', dir=self.directory) as temporary:
+                temporary = Path(temporary)
+                pygame.image.save(source, str(temporary / 'source.png'))
+                os.replace(temporary / 'source.png', self.directory / 'bg-source.png')
+            self.source = source
+            self.name, self.enabled, self.error = str(name), bool(enabled), ''
+            self._cache.clear()
+            self._write_config()
+            return True
+        except (pygame.error, OSError, ValueError, TypeError) as exc:
+            self.error = str(exc)
+            return False
+
+    def set_enabled(self, enabled):
+        self.enabled = bool(enabled)
+        try:
+            self._write_config()
+            return True
+        except (OSError, ValueError, TypeError) as exc:
+            self.error = str(exc)
+            return False
+
+    def draw(self, screen):
+        if not self.enabled or self.source is None:
+            return False
+        width, height = screen.get_size()
+        key = (width, height)
+        if key not in self._cache:
+            source_w, source_h = self.source.get_size()
+            scale = max(width / max(1, source_w), height / max(1, source_h))
+            size = (max(1, round(source_w * scale)), max(1, round(source_h * scale)))
+            frame = pygame.transform.smoothscale(self.source, size)
+            canvas = pygame.Surface((width, height), pygame.SRCALPHA)
+            canvas.blit(frame, frame.get_rect(center=(width // 2, height // 2)))
+            shade = pygame.Surface((width, height), pygame.SRCALPHA)
+            shade.fill((8, 10, 18, 115))
+            canvas.blit(shade, (0, 0))
+            self._cache = {key: canvas}   # one cached size at a time
+        screen.blit(self._cache[key], (0, 0))
+        return True

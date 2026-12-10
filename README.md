@@ -1,5 +1,5 @@
 # 🎧 Awesome-Audio-Visualizer
-#### v. 1.2.0 dev - have time is winter 😠
+#### v. 1.1.0 
 ###### AI compatible - teste, works!
 > German verison, sorry.. soon multi lingua.. i craft always in german first.
 > 
@@ -54,15 +54,14 @@ This design ensures that the path to **unleashing creativity is short and direct
 
 ### Visual Effects
 
-The visualizer includes **ten unique visual modes** that dynamically react to audio input:
+The visualizer includes **nine unique visual modes** that dynamically react to audio input:
 
 * **Circular Bars** – audio frequencies as radial bars expanding from a central point.
 * **Radial Equalizer** – the segmented spectrum wound radially around the logo hub, with peak hold.
 * **Frequency Spiral** – segmented spectrum arms spiraling around a pulsing beat core.
 * **Beat Explosion** – frameless segmented spectrum with peak hold. The approved equalizer.
 * **Matrix Rain** – falling symbols in the spirit of *The Matrix*, intensity follows the sound.
-* **Synthwave Grid** – striped sun, audio mountains, moving perspective grid, bass-shaking sun and bold foreground swells.
-* **Synthwave Grid Classic** – the original Synthwave Grid, kept authentic, with logo support on the sun.
+* **Synthwave Grid** – the author's original: pulsing retro sun, frequency mountains, moving 3D grid, now with logo support on the sun.
 * **Cyber Plexus** – node swarm that dances to the beat and forms a rotating constellation.
 * **Mirrored Equalizer** – the segmented spectrum reflected around its glowing baseline.
 * **3D Joy-Waves** – perspective wave ridges that swing out hard on bass and beat.
@@ -85,7 +84,7 @@ Each visualization mode supports five customizable color palettes:
 Two input modes supported:
 
 * **Live Mode** – processes real-time audio input from a connected microphone or standard device.
-* **File Mode** – plays and analyzes local audio files (MP3, WAV, OGG, FLAC) as a playlist, with background pre-analysis of the next track so there is no gap between songs. Tags or file names supply title and artist.
+* **File Mode** – plays and analyzes local audio files (MP3, WAV, OGG, FLAC) and video files (MP4, M4A) as a playlist. From video containers only the audio track is taken and processed. Background pre-analysis of the next track means no gap between songs. Tags or file names supply title and artist.
 
 #### 🎬 Chapters & Clean View
 
@@ -99,6 +98,10 @@ One logo, picked once, kept forever. The Pygame editor loads a single image (PNG
 ### Track Titles and Contributors
 
 Title and contributor text can be edited per song. The custom text feeds the on-screen overlay and the MP4 chapter names. Audio files and their tags are never modified. Settings live in `assets/track-labels.json`.
+
+### Background
+
+One optional background image sits behind all visuals, inside the export too. Picked once through the file dialog, stored as an own copy in `assets/backgrounds/`, cover-fitted and dimmed so the visuals stay readable. The key `U` toggles it on and off.
 
 ### 🎥 Export (one MP4: video + original audio + chapters)
 
@@ -121,7 +124,7 @@ Title and contributor text can be edited per song. The custom text feeds the on-
 
 ### Export pipeline
 
-`exporter.py` (`ExportManager`) writes raw frames while playback runs. When the player crosses a track boundary it reads title/contributor labels (custom or from tags) and opens a new chapter. On stop it concatenates the original audio of all played songs, muxes video + audio via FFmpeg and writes the chapter metadata. The native render surface is created at export resolution, the OS window stays a scaled preview.
+`exporter.py` (`ExportManager`) writes raw frames while playback runs. When the player crosses a track boundary it reads title/contributor labels (custom or from tags) and opens a new chapter. On stop it concatenates the original audio of all played songs, muxes video + audio via FFmpeg and writes the chapter metadata. The native render surface is created at export resolution, the OS window stays a letterboxed preview so nothing gets stretched. Video encoding is H.264 (`libx264`, crf 15) tuned for crisp edges on the line art.
 
 ### File mode
 
@@ -133,7 +136,7 @@ Title and contributor text can be edited per song. The custom text feeds the on-
 
 ### Local state
 
-Runtime user data is excluded from git: `assets/logos/logo-source.png`, `assets/logos/logo.json`, `assets/track-labels.json`, `exports/`, `system_report.json`.
+Runtime user data is excluded from git: `assets/logos/logo-source.png`, `assets/logos/logo.json`, `assets/track-labels.json`, `assets/backgrounds/bg-source.png`, `assets/backgrounds/bg.json`, `exports/`, `system_report.json`.
 
 </details>
 

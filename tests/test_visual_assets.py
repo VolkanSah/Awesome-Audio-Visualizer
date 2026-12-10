@@ -130,3 +130,52 @@ def test_rgb_source_still_gets_transparent_round_corners(images):
     library.draw(screen, (80, 80), 64)
     assert screen.get_at((80, 80)).a == 255
     assert screen.get_at((16, 16)).a == 0
+
+
+# --------------------------------------------------------------- backgrounds
+import pygame as _pygame
+from visual_assets import BackgroundLibrary as _BackgroundLibrary
+
+
+def _bg_setup(tmp_path):
+    _pygame.init()
+    _pygame.display.set_mode((640, 480))
+    image = _pygame.Surface((300, 200), _pygame.SRCALPHA)
+    image.fill((40, 90, 200))
+    return image
+
+
+def test_background_apply_draw_and_persistence(tmp_path):
+    image = _bg_setup(tmp_path)
+    try:
+        library = _BackgroundLibrary(tmp_path / 'bg')
+        assert library.draw(_pygame.Surface((640, 480))) is False
+        assert library.apply(image, name='wall.png')
+        surface = _pygame.Surface((640, 480))
+        surface.fill((255, 0, 0))
+        assert library.draw(surface) is True
+        # cover fit: no red background remains visible
+        assert surface.get_at((2, 2))[:3] != (255, 0, 0)
+        assert surface.get_at((637, 455))[:3] != (255, 0, 0)
+        reloaded = _BackgroundLibrary(tmp_path / 'bg')
+        assert reloaded.name == 'wall.png'
+        assert reloaded.enabled
+        assert reloaded.source is not None
+    finally:
+        _pygame.quit()
+
+
+def test_background_toggle_persists_and_bad_dir_reports_error(tmp_path):
+    image = _bg_setup(tmp_path)
+    try:
+        library = _BackgroundLibrary(tmp_path / 'bg')
+        assert library.apply(image)
+        assert library.set_enabled(False)
+        assert _BackgroundLibrary(tmp_path / 'bg').enabled is False
+        broken = _BackgroundLibrary(tmp_path / 'bg' / 'missing' / 'deep')
+        assert broken.source is None
+        blocked = tmp_path / 'blocked'
+        blocked.write_text('not a directory')
+        assert not _BackgroundLibrary(blocked).apply(image)
+    finally:
+        _pygame.quit()

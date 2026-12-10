@@ -14,7 +14,17 @@ import numpy as np
 import pygame
 import librosa
 
-AUDIO_EXTS = ('.mp3', '.wav', '.ogg', '.flac')
+AUDIO_EXTS = ('.mp3', '.wav', '.ogg', '.flac', '.mp4', '.m4a')
+NATIVE_EXTS = ('.mp3', '.wav', '.ogg', '.flac')  # playable by pygame directly
+
+
+def media_file(path):
+    """Playable audio file for any media input. Video containers (mp4/m4a)
+    keep only their audio track, decoded once to a cached wav via FFmpeg."""
+    if os.path.splitext(path)[1].lower() in NATIVE_EXTS:
+        return path
+    from decoder import extract_audio
+    return extract_audio(path)
 
 
 def collect_audio_files(paths):
@@ -86,7 +96,7 @@ class FileProcessor:
 
     # ------------------------------------------------------------ analysis
     def _analyze(self, path):
-        audio_data, sr = librosa.load(path, sr=self.sr, mono=True)
+        audio_data, sr = librosa.load(media_file(path), sr=self.sr, mono=True)
         duration = librosa.get_duration(y=audio_data, sr=sr)
         _, beat_frames = librosa.beat.beat_track(y=audio_data, sr=sr)
         beat_times = librosa.frames_to_time(beat_frames, sr=sr)
@@ -104,7 +114,7 @@ class FileProcessor:
         self.log_spectrogram = data['log_spectrogram']
         self.title = data['title']
         self.artist = data['artist']
-        pygame.mixer.music.load(data['path'])
+        pygame.mixer.music.load(media_file(data['path']))
         self.playback_state = 'stopped'
         self.is_analyzed = True
         self.loading = False

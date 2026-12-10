@@ -46,7 +46,7 @@ def test_r_selection_only_available_for_analyzed_file(app):
     assert not app.export_manager.is_recording
 
 
-def test_full_hd_native_render_all_ten_modes_and_screenshot(app, tmp_path):
+def test_full_hd_native_render_all_nine_modes_and_screenshot(app, tmp_path):
     ready_file(app)
     window = app.display_screen
     app.start_export((1920, 1080))
@@ -189,3 +189,38 @@ def test_click_logo_button_opens_editor(app, monkeypatch):
     with pytest.raises(SystemExit):
         app.run()
     opened.assert_called_once_with()
+
+
+def test_export_preview_letterboxes_without_distortion(app):
+    """The 16:9 export frame must show undistorted in the 3:2 window: a drawn
+    circle stays a circle and the unused band stays black."""
+    ready_file(app)
+    app.start_export((1920, 1080))
+    app.screen.fill((10, 10, 20))
+    pygame.draw.circle(app.screen, (255, 255, 255), (960, 540), 200)
+    app.present_preview()
+    preview = app.display_screen
+    assert preview.get_size() == (1200, 800)
+    assert preview.get_at((600, 2))[:3] == (0, 0, 0)
+    assert preview.get_at((600, 797))[:3] == (0, 0, 0)
+
+    def extent(horizontal):
+        points = []
+
+        def bright(color):
+            return min(color[:3]) > 200
+
+        if horizontal:
+            for x in range(1200):
+                if bright(preview.get_at((x, 400))):
+                    points.append(x)
+        else:
+            for y in range(800):
+                if bright(preview.get_at((600, y))):
+                    points.append(y)
+        return (min(points), max(points)) if points else (0, 0)
+
+    hor = extent(True)
+    ver = extent(False)
+    assert hor[1] > hor[0] and ver[1] > ver[0]
+    assert abs((hor[1] - hor[0]) - (ver[1] - ver[0])) <= 6

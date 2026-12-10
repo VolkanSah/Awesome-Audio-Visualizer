@@ -87,7 +87,7 @@ class ExportManager:
             "-s", f"{width}x{height}", "-r", str(self.fps),
             "-i", "-", "-an",
             "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",   # yuv420p needs even size
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "15",
             "-pix_fmt", "yuv420p",
             self.temp_video,
         ]

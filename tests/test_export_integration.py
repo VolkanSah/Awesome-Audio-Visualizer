@@ -94,6 +94,7 @@ def test_actual_synthwave_logo_survives_full_hd_mp4(tmp_path):
                                  capture_output=True, timeout=30)
         assert decoded.returncode == 0
         frame = np.frombuffer(decoded.stdout, dtype=np.uint8).reshape(1080, 1920, 3)
-        assert frame[int(1080 * 0.37), 960].tolist() == pytest.approx([10, 240, 75], abs=12)
+        # the classic synthwave sun (with logo) sits at 0.55h minus 40px
+        assert frame[int(1080 * 0.55) - 40, 960].tolist() == pytest.approx([10, 240, 75], abs=12)
     finally:
         pygame.quit()

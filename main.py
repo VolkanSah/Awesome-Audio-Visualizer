@@ -25,7 +25,7 @@ from tkinter import filedialog
 from audio import AudioDeviceManager, AudioProcessor            # live input
 from fileprocessor import FileProcessor, collect_audio_files    # files + playlist
 from mui import SettingsManager, UIManager, ScreenshotManager   # UI helpers
-from visual_assets import LogoLibrary
+from visual_assets import LogoLibrary, BackgroundLibrary, load_logo_image
 from logo_ui import LogoEditor
 from track_labels import TrackLabels, TrackLabelEditor
 from particle import Particle                                   # beat explosion
@@ -57,6 +57,7 @@ class HotVisualizer:
         self.logo_editor = LogoEditor(self.logos)
         self.track_labels = TrackLabels()
         self.track_editor = TrackLabelEditor(self.track_labels)
+        self.backgrounds = BackgroundLibrary()
 
         # Visualizer State
         self.time = 0
@@ -70,7 +71,6 @@ class HotVisualizer:
             "Beat Explosion",
             "Matrix Rain",
             "Synthwave Grid",
-            "Synthwave Grid Classic",
             "Cyber Plexus",
             "Mirrored Equalizer",
             "3D Joy-Waves"
@@ -190,6 +190,26 @@ class HotVisualizer:
 
     def track_button_rect(self):
         return pygame.Rect(self.screen_width - 112, 82, 100, 30)
+
+    def background_button_rect(self):
+        return pygame.Rect(self.screen_width - 112, 119, 100, 30)
+
+    def open_background_picker(self):
+        if self.export_manager.is_recording:
+            self.notify("Hintergrund bitte vor dem Export aendern (E = Export stoppen).")
+            return
+        path = self.ask_logo_file()
+        if not path:
+            return
+        try:
+            source = load_logo_image(path)
+        except (OSError, ValueError, pygame.error) as exc:
+            self.notify(f"Hintergrundbild nicht lesbar: {exc}")
+            return
+        if self.backgrounds.apply(source, name=os.path.basename(path)):
+            self.notify("Hintergrund gespeichert.")
+        else:
+            self.notify(f"Hintergrund nicht gespeichert: {self.backgrounds.error}")
 
     def open_track_editor(self):
         if self.export_manager.is_recording:
@@ -562,100 +582,6 @@ class HotVisualizer:
                     pygame.draw.rect(self.screen, (180, 225, 215), (drop['x'], int(y) + font_size - 3, max(2, font_size // 3), 2))
 
     def draw_mode_5_synthwave_grid(self, fft_data, beat_detected=False):
-        """Your sun + audio mountains + moving perspective grid, carefully refined.
-        V5 refresh: the whole scenery vibrates with the bass and bold foreground
-        swells roll in front of the street. Sun, stripes and road stay the heroes."""
-        levels, bass, mids, highs, pulse = self._visual_data(fft_data, beat_detected)
-        w, h = self.screen_width, self.screen_height
-        # Bass vibration lives in the sky: the sun pulses with the bass while the
-        # ground, street and grid stay dead steady (no messy moving floor).
-        shake = min(1.0, bass * 0.75 + pulse * 0.55)
-        sun_dx = math.sin(self.time * 0.31) * shake * h * 0.011
-        sun_dy = math.cos(self.time * 0.43) * shake * h * 0.008
-        cx, horizon = w // 2, int(h * 0.56)
-        pal = self.palettes[self.color_palette_index]
-        themes = {
-            'fire': ((255, 225, 120), (255, 65, 125), (242, 52, 160), (100, 199, 255)),
-            'electric': ((145, 255, 234), (50, 109, 246), (66, 195, 255), (170, 120, 255)),
-            'ocean': ((172, 255, 231), (35, 154, 195), (27, 194, 191), (87, 158, 234)),
-            'rainbow': ((255, 221, 123), (245, 85, 167), (160, 87, 255), (66, 218, 237)),
-            'neon': ((255, 190, 237), (158, 67, 242), (222, 72, 255), (89, 228, 245)),
-        }
-        top, bottom, grid, ridge = themes[pal]
-        radius = max(12, int(h * (0.15 + bass * 0.025 + pulse * 0.005)) // 4 * 4)
-        sun_x = cx + int(sun_dx)
-        sun_y = int(h * 0.37 + sun_dy)
-        cache = getattr(self, '_synth_suns', None)
-        if cache is None:
-            cache = self._synth_suns = {}
-        key = (radius, pal)
-        if key not in cache:
-            if len(cache) >= 12:
-                cache.pop(next(iter(cache)))
-            sun = pygame.Surface((radius * 2 + 2, radius * 2 + 2), pygame.SRCALPHA)
-            for y in range(radius * 2):
-                u = y / (radius * 2)
-                color = tuple(int(a * (1 - u) + b * u) for a, b in zip(top, bottom))
-                half = int(math.sqrt(max(0, radius ** 2 - (y - radius) ** 2)))
-                pygame.draw.line(sun, color, (radius - half, y), (radius + half, y))
-            for stripe in range(6):
-                y = int(radius * (0.98 + stripe * 0.155))
-                pygame.draw.rect(sun, (0, 0, 0, 0), (0, y, radius * 2 + 2, max(2, int(radius * (0.014 + stripe * 0.014)))))
-            cache[key] = sun
-        # Thin orbital halo, not a frame; the original striped sun remains the hero.
-        halo_color = tuple(int(c * 0.22) for c in bottom)
-        pygame.draw.circle(self.screen, halo_color, (sun_x, sun_y), radius + max(5, h // 80), 1)
-        self.screen.blit(cache[key], (sun_x - radius, sun_y - radius))
-        self._visual_logo((sun_x, sun_y), radius * 0.83)
-        # Two ridgelines give depth while still being driven by the frequency data.
-        for layer in range(2):
-            points = []
-            for i in range(96):
-                u = i / 95
-                amp = levels[i if layer else 95 - i]
-                profile = 0.25 + 0.75 * abs(2 * u - 1) ** 0.65
-                y = horizon - h * ((0.035 if layer == 0 else 0.015) + amp * (0.15 if layer == 0 else 0.11) * profile)
-                points.append((int(u * w), int(y)))
-            fill = (17, 18, 35) if layer == 0 else (10, 10, 22)
-            pygame.draw.polygon(self.screen, fill, [(0, horizon)] + points + [(w, horizon)])
-            color = tuple(int(c * (0.35 if layer == 0 else 0.80)) for c in ridge)
-            pygame.draw.aalines(self.screen, color, False, points)
-        # Stable vanishing point + scrolling nonlinear cross-lines: the original idea.
-        pygame.draw.line(self.screen, tuple(int(c * 0.65) for c in grid), (0, horizon), (w, horizon), 1)
-        for i in range(-16, 17):
-            end_x = cx + i * w / 11
-            pygame.draw.aaline(self.screen, tuple(int(c * (0.32 + mids * 0.4)) for c in grid),
-                               (cx + i * w / 130, horizon), (int(end_x), h))
-        phase = (self.time * 0.010) % 1
-        for i in range(19):
-            z = (i + phase) / 19
-            y = horizon + int(z ** 2.5 * (h - horizon))
-            color = tuple(int(c * (0.14 + z * 0.65 + pulse * 0.06)) for c in grid)
-            pygame.draw.line(self.screen, color, (0, y), (w, y), max(1, int(z * h / 450)))
-        # Quiet central runway highlights perspective without covering the mountains.
-        for sign in (-1, 1):
-            pygame.draw.aaline(self.screen, tuple(int(c * 0.75) for c in ridge),
-                               (cx + sign * w * 0.015, horizon), (cx + sign * w * 0.22, h))
-        # Three foreground swells close to the viewer: they swing out hard on bass
-        # and sit well in front of the street that runs into the sunset.
-        for layer, (base_y, swing_gain, speed, width) in enumerate((
-                (h * 0.775, 0.050, 0.030, max(2, h // 430)),
-                (h * 0.865, 0.078, 0.042, max(2, h // 370)),
-                (h * 0.955, 0.105, 0.055, max(3, h // 300)))):
-            points = []
-            for i in range(129):
-                u = i / 128
-                swing = (bass * 1.25 + pulse * 0.5) * h * swing_gain
-                wave = (math.sin(u * math.tau * (1.4 + layer * 0.55) + self.time * speed + layer * 1.7) * 0.62
-                        + math.sin(u * math.tau * (2.3 + layer) - self.time * speed * 1.6) * 0.38)
-                y = base_y - wave * swing - levels[min(95, int(u * 95))] * h * 0.02
-                points.append((int(u * w), int(y)))
-            color = tuple(min(255, int(c * (0.42 + layer * 0.26 + pulse * 0.10))) for c in ridge)
-            lower = [(x, y + h * (0.012 + layer * 0.007)) for x, y in points]
-            pygame.draw.polygon(self.screen, tuple(int(c * 0.35) for c in color), points + lower[::-1])
-            self._visual_stroke(points, color, width)
-
-    def draw_mode_6_synthwave_classic(self, fft_data, beat_detected=False):
         """The author's original Synthwave Grid, kept authentic and extended
         with logo support on the pulsing retro sun."""
         bass, mids, _ = self.get_freq_bands(fft_data)
@@ -700,7 +626,7 @@ class HotVisualizer:
         # 4. Logo auf der Sonne (nachladbar ueber die Logo-Oberflaeche)
         self._visual_logo((cx, cy - 40), sun_radius * 0.83)
 
-    def draw_mode_7_cyber_plexus(self, fft_data, beat_detected=False):
+    def draw_mode_6_cyber_plexus(self, fft_data, beat_detected=False):
         """The swarm now dances to the beat: every beat pulls the nodes toward a
         rotating constellation and flashes the mesh, between beats they drift free."""
         levels, bass, mids, highs, pulse = self._visual_data(fft_data, beat_detected)
@@ -749,7 +675,7 @@ class HotVisualizer:
             self._visual_ring(center, radius, self.get_color(0.75, pal))
             self._visual_logo(center, radius * 0.92)
 
-    def draw_mode_8_mirrored_equalizer(self, fft_data, beat_detected=False):
+    def draw_mode_7_mirrored_equalizer(self, fft_data, beat_detected=False):
         """The approved equalizer reflected around its baseline: one spectrum in
         two mirrored directions, shared peak-hold caps and a glowing logo emblem.
         State is local to this method; audio, playlist and export stay untouched.
@@ -829,7 +755,7 @@ class HotVisualizer:
         self._visual_ring(center, radius, self.get_color(0.75, palette))
         self._visual_logo(center, radius * 0.92)
 
-    def draw_mode_9_joy_waves(self, fft_data, beat_detected=False):
+    def draw_mode_8_joy_waves(self, fft_data, beat_detected=False):
         """The ordered joy ridges now really swing out: larger crests, per-row
         phase drift and bass-driven overshoot instead of a tidy staircase."""
         levels, bass, mids, highs, pulse = self._visual_data(fft_data, beat_detected)
@@ -952,7 +878,7 @@ class HotVisualizer:
             self.screen.blit(loading_surf, loading_rect)
 
         if not self.ui.show_settings and not self.ui.show_device_menu:
-            controls1 = "TAB: Settings | SPACE: Mode | C: Colors | S: Screenshot | F: Fullscreen | H: Clean | G: Logo | T: Titel | ESC: Exit"
+            controls1 = "TAB: Settings | SPACE: Mode | C: Colors | S: Screenshot | F: Fullscreen | H: Clean | G: Logo | T: Titel | U: Untergrund | ESC: Exit"
             text1 = pygame.font.Font(None, 20).render(controls1, True, (200, 200, 200))
             self.screen.blit(text1, (10, self.screen_height - 45))
 
@@ -977,6 +903,10 @@ class HotVisualizer:
                 pygame.draw.rect(self.screen, (35, 48, 65), button, border_radius=5)
                 label = self.get_font(17).render("Titel ...", True, (150, 235, 225))
                 self.screen.blit(label, label.get_rect(center=button.center))
+            button = self.background_button_rect()
+            pygame.draw.rect(self.screen, (35, 48, 65), button, border_radius=5)
+            label = self.get_font(17).render("Hintergrund ...", True, (235, 205, 150))
+            self.screen.blit(label, label.get_rect(center=button.center))
 
     # ------------------------------------------------------------------ export
     def export_sizes(self):
@@ -1049,6 +979,17 @@ class HotVisualizer:
             if self.screen is not self.display_screen:
                 self.set_render_target(self.display_screen)
 
+    def present_preview(self):
+        """Letterbox the native export frame into the window. Circles stay
+        circles: the 16:9 frame is never stretched onto the 3:2 window."""
+        win_w, win_h = self.display_screen.get_size()
+        src_w, src_h = self.screen.get_size()
+        scale = min(win_w / max(1, src_w), win_h / max(1, src_h))
+        size = (max(1, round(src_w * scale)), max(1, round(src_h * scale)))
+        frame = pygame.transform.smoothscale(self.screen, size)
+        self.display_screen.fill((0, 0, 0))
+        self.display_screen.blit(frame, frame.get_rect(center=(win_w // 2, win_h // 2)))
+
     def grab_export_frame(self):
         ex, fp = self.export_manager, self.file_processor
         if not ex.is_recording:
@@ -1076,10 +1017,9 @@ class HotVisualizer:
             self.draw_mode_3_beat_explosion,
             self.draw_mode_4_matrix_rain,
             self.draw_mode_5_synthwave_grid,
-            self.draw_mode_6_synthwave_classic,
-            self.draw_mode_7_cyber_plexus,
-            self.draw_mode_8_mirrored_equalizer,
-            self.draw_mode_9_joy_waves,
+            self.draw_mode_6_cyber_plexus,
+            self.draw_mode_7_mirrored_equalizer,
+            self.draw_mode_8_joy_waves,
         ]
 
         print("🔥 AWESOME AUDIO VISUALIZER STARTED! 🔥")
@@ -1106,6 +1046,9 @@ class HotVisualizer:
                 elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and
                       not self.clean_mode and not recording and self.track_button_rect().collidepoint(event.pos)):
                     self.open_track_editor()
+                elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and
+                      not self.clean_mode and not recording and self.background_button_rect().collidepoint(event.pos)):
+                    self.open_background_picker()
                 elif event.type == pygame.DROPFILE:
                     if not recording:
                         self.load_paths([event.file], append=bool(fp.playlist) and self.audio_mode == "file")
@@ -1142,6 +1085,12 @@ class HotVisualizer:
                         self.open_logo_editor()
                     elif key == pygame.K_t:
                         self.open_track_editor()
+                    elif key == pygame.K_u:
+                        if self.backgrounds.source is None:
+                            self.notify("Bitte zuerst ein Hintergrundbild auswaehlen (Button oben rechts).")
+                        else:
+                            self.backgrounds.set_enabled(not self.backgrounds.enabled)
+                            self.notify("Hintergrund an." if self.backgrounds.enabled else "Hintergrund aus.")
                     elif key == pygame.K_h: self.clean_mode = not self.clean_mode
                     elif key == pygame.K_m:
                         self.auto_chapter = not self.auto_chapter
@@ -1225,6 +1174,7 @@ class HotVisualizer:
 
             # ---- draw: visuals + title (these two end up in the export)
             self.screen.fill((10, 10, 20))
+            self.backgrounds.draw(self.screen)
             draw_modes[self.mode](fft_data, beat_detected)
             self.update_particles()
             self.draw_title_overlay()
@@ -1243,7 +1193,7 @@ class HotVisualizer:
             self.track_editor.draw(self.screen)
 
             if self.screen is not self.display_screen:
-                pygame.transform.smoothscale(self.screen, self.display_screen.get_size(), self.display_screen)
+                self.present_preview()
             pygame.display.flip()
             self.clock.tick(60)
             self.time += 1
