@@ -97,11 +97,15 @@ One logo, picked once, kept forever. The Pygame editor loads a single image (PNG
 
 ### Track Titles and Contributors
 
-Title and contributor text can be edited per song. The custom text feeds the on-screen overlay and the MP4 chapter names. Audio files and their tags are never modified. Settings live in `assets/track-labels.json`.
+Title and contributor text can be edited per song. The custom text feeds the on-screen overlay and the MP4 chapter names; `Shift+T` hides or shows that overlay entirely. Audio files and their tags are never modified. Settings live in `assets/track-labels.json`.
 
 ### Background
 
-One optional background image sits behind all visuals, inside the export too. Picked once through the file dialog, stored as an own copy in `assets/backgrounds/`, cover-fitted and dimmed so the visuals stay readable. The key `U` toggles it on and off.
+One optional background image sits behind all visuals, inside the export too. Its own menu (key `X`) picks or removes the image, sets the dim overlay color and its intensity in percent, and chooses the plain backdrop color used when no image is set. The same menu resets everything, `Shift+X` toggles the image on and off. Images are stored as an own copy in `assets/backgrounds/`.
+
+### Colors
+
+Five built-in palettes on key `C`. `Shift+C` opens a swatch picker for one custom color that themes every visual; "Standard" returns to the palettes. The choices persist in `assets/design.json`.
 
 ### 🎥 Export (one MP4: video + original audio + chapters)
 
@@ -136,7 +140,7 @@ One optional background image sits behind all visuals, inside the export too. Pi
 
 ### Local state
 
-Runtime user data is excluded from git: `assets/logos/logo-source.png`, `assets/logos/logo.json`, `assets/track-labels.json`, `assets/backgrounds/bg-source.png`, `assets/backgrounds/bg.json`, `exports/`, `system_report.json`.
+Runtime user data is excluded from git: `assets/logos/logo-source.png`, `assets/logos/logo.json`, `assets/track-labels.json`, `assets/backgrounds/bg-source.png`, `assets/backgrounds/bg.json`, `assets/design.json`, `exports/`, `system_report.json`.
 
 </details>
 

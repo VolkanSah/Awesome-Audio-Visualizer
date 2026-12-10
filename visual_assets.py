@@ -109,6 +109,12 @@ class LogoLibrary:
         self.enabled = False
         return True
 
+    def enable(self):
+        if self.source is not None:
+            return self.apply(self.source, self.crop, self.name, enabled=True)
+        self.enabled = True
+        return True
+
     def draw(self, screen, center, radius, alpha=255):
         if not self.enabled or self.image is None or radius < 2:
             return False
@@ -125,6 +131,64 @@ class LogoLibrary:
         return True
 
 
+def clamp_color(value, fallback):
+    """Accept a 3-sequence of ints and clamp to valid rgb; else the fallback."""
+    try:
+        r, g, b = (max(0, min(255, int(v))) for v in value)
+        return (r, g, b)
+    except (TypeError, ValueError):
+        return tuple(fallback)
+
+
+def clamp_percent(value, fallback):
+    try:
+        return max(0, min(100, int(value)))
+    except (TypeError, ValueError):
+        return int(fallback)
+
+
+class DesignSettings:
+    """User design choices beyond the single features: one custom visual
+    color and the title overlay visibility. Persisted in assets/design.json."""
+
+    def __init__(self, directory=None):
+        base = Path(directory) if directory is not None else Path(__file__).resolve().parent / 'assets'
+        self.path = base / 'design.json'
+        self.custom_color = None
+        self.show_titles = True
+        self._load()
+
+    def _load(self):
+        try:
+            config = json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists() else {}
+            if not isinstance(config, dict):
+                raise ValueError('Ungueltige Design-Einstellungen.')
+            color = config.get('custom_color')
+            self.custom_color = None if color is None else clamp_color(color, (255, 255, 255))
+            self.show_titles = bool(config.get('show_titles', True))
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.custom_color, self.show_titles = None, True
+
+    def save(self):
+        try:
+            config = {'custom_color': list(self.custom_color) if self.custom_color else None,
+                      'show_titles': bool(self.show_titles)}
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile('w', dir=self.path.parent, encoding='utf-8',
+                                                 prefix='.design-', suffix='.json', delete=False) as output:
+                    temporary = output.name
+                    json.dump(config, output, indent=2)
+                os.replace(temporary, self.path)
+            finally:
+                if temporary and os.path.exists(temporary):
+                    os.unlink(temporary)
+            return True
+        except (OSError, ValueError, TypeError):
+            return False
+
+
 class BackgroundLibrary:
     """One optional background image, cover-fitted and dimmed so the visuals
     stay readable. Same persistence idea as the logo: owned copy + json."""
@@ -135,26 +199,41 @@ class BackgroundLibrary:
         self.name = ''
         self.enabled = True
         self.error = ''
+        self.overlay_color = (8, 10, 18)
+        self.overlay_percent = 55
+        self.bg_color = (10, 10, 20)
         self._cache = {}
         self._load_saved()
 
     def _load_saved(self):
+        self._read_config()
         path = self.directory / 'bg-source.png'
         if not path.exists():
             return
         try:
             self.source = load_logo_image(path)
+        except (pygame.error, OSError, ValueError) as exc:
+            self.error = str(exc)
+
+    def _read_config(self):
+        try:
             config_path = self.directory / 'bg.json'
             config = json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
             if not isinstance(config, dict):
                 raise ValueError('Ungueltige Hintergrund-Einstellungen.')
             self.name = str(config.get('name') or 'Hintergrund')
             self.enabled = bool(config.get('enabled', True))
-        except (pygame.error, OSError, ValueError, TypeError, AttributeError) as exc:
+            self.overlay_color = clamp_color(config.get('overlay_color'), (8, 10, 18))
+            self.overlay_percent = clamp_percent(config.get('overlay_percent'), 55)
+            self.bg_color = clamp_color(config.get('bg_color'), (10, 10, 20))
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
             self.error = str(exc)
 
     def _write_config(self):
-        config = {'name': self.name, 'enabled': bool(self.enabled)}
+        config = {'name': self.name, 'enabled': bool(self.enabled),
+                  'overlay_color': list(self.overlay_color),
+                  'overlay_percent': int(self.overlay_percent),
+                  'bg_color': list(self.bg_color)}
         self.directory.mkdir(parents=True, exist_ok=True)
         temporary = None
         try:
@@ -185,10 +264,43 @@ class BackgroundLibrary:
             self.error = str(exc)
             return False
 
-    def set_enabled(self, enabled):
-        self.enabled = bool(enabled)
+    def _save(self):
         try:
             self._write_config()
+            return True
+        except (OSError, ValueError, TypeError) as exc:
+            self.error = str(exc)
+            return False
+
+    def set_enabled(self, enabled):
+        self.enabled = bool(enabled)
+        return self._save()
+
+    def set_overlay(self, color=None, percent=None):
+        if color is not None:
+            self.overlay_color = clamp_color(color, self.overlay_color)
+        if percent is not None:
+            self.overlay_percent = clamp_percent(percent, self.overlay_percent)
+        self._cache.clear()
+        return self._save()
+
+    def set_bg_color(self, color):
+        self.bg_color = clamp_color(color, self.bg_color)
+        return self._save()
+
+    def reset(self):
+        self.source = None
+        self.name = ''
+        self.enabled = True
+        self.overlay_color = (8, 10, 18)
+        self.overlay_percent = 55
+        self.bg_color = (10, 10, 20)
+        self._cache.clear()
+        try:
+            for stale in ('bg-source.png', 'bg.json'):
+                path = self.directory / stale
+                if path.exists():
+                    path.unlink()
             return True
         except (OSError, ValueError, TypeError) as exc:
             self.error = str(exc)
@@ -207,7 +319,8 @@ class BackgroundLibrary:
             canvas = pygame.Surface((width, height), pygame.SRCALPHA)
             canvas.blit(frame, frame.get_rect(center=(width // 2, height // 2)))
             shade = pygame.Surface((width, height), pygame.SRCALPHA)
-            shade.fill((8, 10, 18, 115))
+            dim = round(255 * (100 - self.overlay_percent) / 100)
+            shade.fill((*self.overlay_color, dim))
             canvas.blit(shade, (0, 0))
             self._cache = {key: canvas}   # one cached size at a time
         screen.blit(self._cache[key], (0, 0))

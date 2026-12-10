@@ -25,7 +25,8 @@ from tkinter import filedialog
 from audio import AudioDeviceManager, AudioProcessor            # live input
 from fileprocessor import FileProcessor, collect_audio_files    # files + playlist
 from mui import SettingsManager, UIManager, ScreenshotManager   # UI helpers
-from visual_assets import LogoLibrary, BackgroundLibrary, load_logo_image
+from visual_assets import LogoLibrary, BackgroundLibrary, DesignSettings, load_logo_image
+from background_ui import BackgroundMenu, ColorPicker
 from logo_ui import LogoEditor
 from track_labels import TrackLabels, TrackLabelEditor
 from particle import Particle                                   # beat explosion
@@ -58,6 +59,7 @@ class HotVisualizer:
         self.track_labels = TrackLabels()
         self.track_editor = TrackLabelEditor(self.track_labels)
         self.backgrounds = BackgroundLibrary()
+        self.design = DesignSettings()
 
         # Visualizer State
         self.time = 0
@@ -194,22 +196,17 @@ class HotVisualizer:
     def background_button_rect(self):
         return pygame.Rect(self.screen_width - 112, 119, 100, 30)
 
-    def open_background_picker(self):
-        if self.export_manager.is_recording:
-            self.notify("Hintergrund bitte vor dem Export aendern (E = Export stoppen).")
-            return
-        path = self.ask_logo_file()
-        if not path:
-            return
-        try:
-            source = load_logo_image(path)
-        except (OSError, ValueError, pygame.error) as exc:
-            self.notify(f"Hintergrundbild nicht lesbar: {exc}")
-            return
-        if self.backgrounds.apply(source, name=os.path.basename(path)):
-            self.notify("Hintergrund gespeichert.")
-        else:
-            self.notify(f"Hintergrund nicht gespeichert: {self.backgrounds.error}")
+    def open_background_menu(self):
+        BackgroundMenu(self.display_screen, self.backgrounds, self.ask_logo_file,
+                       self.get_font, lambda: self.export_manager.is_recording).run()
+
+    def open_color_picker(self):
+        ColorPicker(self.display_screen, self.design, self.get_font).run()
+
+    def toggle_titles(self):
+        self.design.show_titles = not self.design.show_titles
+        self.design.save()
+        self.notify("Titel + Mitwirkende: " + ("sichtbar" if self.design.show_titles else "ausgeblendet."))
 
     def open_track_editor(self):
         if self.export_manager.is_recording:
@@ -253,6 +250,14 @@ class HotVisualizer:
 
     def get_color(self, intensity, palette_name):
         intensity = max(0.0, min(1.0, float(intensity)))
+        custom = getattr(getattr(self, 'design', None), 'custom_color', None)
+        if custom is not None:
+            r, g, b = custom
+            if intensity < 0.5:
+                factor = 0.25 + intensity   # dark shade up to the base color
+                return tuple(min(255, max(0, round(c * factor * 1.35))) for c in custom)
+            factor = (intensity - 0.5) * 2
+            return tuple(min(255, round(c + (255 - c) * factor)) for c in (r, g, b))
         if palette_name == "fire":
             if intensity < 0.3: r = int(255 * intensity / 0.3); return (r, 0, 0)
             elif intensity < 0.6: g = int(255 * (intensity - 0.3) / 0.3); return (255, g, 0)
@@ -794,6 +799,8 @@ class HotVisualizer:
     def draw_title_overlay(self):
         """Song title + artist. Drawn BEFORE the export frame is grabbed, so it
         is part of the exported video. Nothing else is."""
+        if not getattr(getattr(self, 'design', None), 'show_titles', True):
+            return
         fp = self.file_processor
         if self.audio_mode != "file" or not fp.is_analyzed:
             return
@@ -878,7 +885,7 @@ class HotVisualizer:
             self.screen.blit(loading_surf, loading_rect)
 
         if not self.ui.show_settings and not self.ui.show_device_menu:
-            controls1 = "TAB: Settings | SPACE: Mode | C: Colors | S: Screenshot | F: Fullscreen | H: Clean | G: Logo | T: Titel | U: Untergrund | ESC: Exit"
+            controls1 = "TAB: Settings | SPACE: Mode | C: Colors | S: Screenshot | F: Fullscreen | H: Clean | G: Logo | X: Hintergrund | T: Titel | ESC: Exit"
             text1 = pygame.font.Font(None, 20).render(controls1, True, (200, 200, 200))
             self.screen.blit(text1, (10, self.screen_height - 45))
 
@@ -1048,7 +1055,7 @@ class HotVisualizer:
                     self.open_track_editor()
                 elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and
                       not self.clean_mode and not recording and self.background_button_rect().collidepoint(event.pos)):
-                    self.open_background_picker()
+                    self.open_background_menu()
                 elif event.type == pygame.DROPFILE:
                     if not recording:
                         self.load_paths([event.file], append=bool(fp.playlist) and self.audio_mode == "file")
@@ -1080,17 +1087,29 @@ class HotVisualizer:
                         else: self.request_export()
                     elif key == pygame.K_e: self.stop_export()
                     elif key == pygame.K_SPACE and not menu_open: self.mode = (self.mode + 1) % len(self.mode_names)
+                    elif key == pygame.K_c and not menu_open and shift: self.open_color_picker()
                     elif key == pygame.K_c and not menu_open: self.color_palette_index = (self.color_palette_index + 1) % len(self.palettes)
                     elif key == pygame.K_g:
                         self.open_logo_editor()
+                    elif key == pygame.K_t and shift:
+                        self.toggle_titles()
                     elif key == pygame.K_t:
                         self.open_track_editor()
                     elif key == pygame.K_u:
-                        if self.backgrounds.source is None:
-                            self.notify("Bitte zuerst ein Hintergrundbild auswaehlen (Button oben rechts).")
+                        if self.logos.image is None:
+                            self.notify("Kein Logo gesetzt (G = Logo waehlen).")
+                        elif self.logos.enabled:
+                            self.logos.disable()
+                            self.notify("Logo ausgeblendet.")
                         else:
-                            self.backgrounds.set_enabled(not self.backgrounds.enabled)
-                            self.notify("Hintergrund an." if self.backgrounds.enabled else "Hintergrund aus.")
+                            self.logos.enable()
+                            self.notify("Logo sichtbar.")
+                    elif key == pygame.K_x and shift:
+                        self.backgrounds.set_enabled(not self.backgrounds.enabled)
+                        self.notify("Hintergrund an." if self.backgrounds.enabled else "Hintergrund aus.")
+                    elif key == pygame.K_x:
+                        if recording: self.notify("Hintergrund-Menue bitte vor dem Export nutzen (E = Export stoppen).")
+                        else: self.open_background_menu()
                     elif key == pygame.K_h: self.clean_mode = not self.clean_mode
                     elif key == pygame.K_m:
                         self.auto_chapter = not self.auto_chapter
@@ -1173,7 +1192,7 @@ class HotVisualizer:
                     self.stop_export(natural_end=True)
 
             # ---- draw: visuals + title (these two end up in the export)
-            self.screen.fill((10, 10, 20))
+            self.screen.fill(tuple(self.backgrounds.bg_color))
             self.backgrounds.draw(self.screen)
             draw_modes[self.mode](fft_data, beat_detected)
             self.update_particles()

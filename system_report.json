@@ -1,0 +1,237 @@
+{
+    "system_info": {
+        "platform": "Windows",
+        "platform_version": "10.0.26300",
+        "architecture": "64bit",
+        "python_version": "3.12.3",
+        "timestamp": "2026-12-10T20:58:24.451771"
+    },
+    "workdir_check": {
+        "writable": true,
+        "path": "C:\\Awesome-Audio-Visualizer",
+        "error": null
+    },
+    "ffmpeg": {
+        "path": "C:\\ffmpeg\\bin\\ffmpeg.exe",
+        "status": "found"
+    },
+    "audio_devices": {
+        "microphones": [
+            {
+                "name": "AMD High Definition Audio Device",
+                "description": "AMD High Definition Audio Device",
+                "type": "microphone",
+                "detection_method": "powershell_wmi",
+                "endpoints": {
+                    "endpoint_id": "microphone_0",
+                    "api_path": "/audio/devices/microphone/0",
+                    "rest_endpoint": "GET /api/v1/audio/microphone/amd_high_definition_audio_device",
+                    "direct_access": "amd_high_definition_audio_device"
+                }
+            },
+            {
+                "name": "AMD Streaming Audio Device",
+                "description": "AMD Streaming Audio Device",
+                "type": "microphone",
+                "detection_method": "powershell_wmi",
+                "endpoints": {
+                    "endpoint_id": "microphone_1",
+                    "api_path": "/audio/devices/microphone/1",
+                    "rest_endpoint": "GET /api/v1/audio/microphone/amd_streaming_audio_device",
+                    "direct_access": "amd_streaming_audio_device"
+                }
+            },
+            {
+                "name": "Realtek High Definition Audio",
+                "description": "Realtek High Definition Audio",
+                "type": "microphone",
+                "detection_method": "powershell_wmi",
+                "endpoints": {
+                    "endpoint_id": "microphone_2",
+                    "api_path": "/audio/devices/microphone/2",
+                    "rest_endpoint": "GET /api/v1/audio/microphone/realtek_high_definition_audio",
+                    "direct_access": "realtek_high_definition_audio"
+                }
+            }
+        ],
+        "all_audio_inputs": [
+            {
+                "name": "AMD High Definition Audio Device",
+                "description": "AMD High Definition Audio Device",
+                "type": "microphone",
+                "detection_method": "powershell_wmi",
+                "endpoints": {
+                    "endpoint_id": "microphone_0",
+                    "api_path": "/audio/devices/microphone/0",
+                    "rest_endpoint": "GET /api/v1/audio/microphone/amd_high_definition_audio_device",
+                    "direct_access": "amd_high_definition_audio_device"
+                }
+            },
+            {
+                "name": "AMD Streaming Audio Device",
+                "description": "AMD Streaming Audio Device",
+                "type": "microphone",
+                "detection_method": "powershell_wmi",
+                "endpoints": {
+                    "endpoint_id": "microphone_1",
+                    "api_path": "/audio/devices/microphone/1",
+                    "rest_endpoint": "GET /api/v1/audio/microphone/amd_streaming_audio_device",
+                    "direct_access": "amd_streaming_audio_device"
+                }
+            },
+            {
+                "name": "Realtek High Definition Audio",
+                "description": "Realtek High Definition Audio",
+                "type": "microphone",
+                "detection_method": "powershell_wmi",
+                "endpoints": {
+                    "endpoint_id": "microphone_2",
+                    "api_path": "/audio/devices/microphone/2",
+                    "rest_endpoint": "GET /api/v1/audio/microphone/realtek_high_definition_audio",
+                    "direct_access": "realtek_high_definition_audio"
+                }
+            }
+        ],
+        "detection_method": "powershell_wmi",
+        "error": null
+    },
+    "live_capture": {
+        "devices": [
+            {
+                "index": 0,
+                "name": "Microsoft Soundmapper - Input",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 0
+            },
+            {
+                "index": 1,
+                "name": "Stereomix (Realtek(R) Audio)",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 0
+            },
+            {
+                "index": 2,
+                "name": "KopfhÃ¶rer (BTS-41)",
+                "channels": 1,
+                "sample_rate": 44100,
+                "host_api_index": 0
+            },
+            {
+                "index": 3,
+                "name": "Mikrofon (Realtek(R) Audio)",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 0
+            },
+            {
+                "index": 7,
+                "name": "PrimÃ¤rer Soundaufnahmetreiber",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 1
+            },
+            {
+                "index": 8,
+                "name": "Stereomix (Realtek(R) Audio)",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 1
+            },
+            {
+                "index": 9,
+                "name": "KopfhÃ¶rer (BTS-41)",
+                "channels": 1,
+                "sample_rate": 44100,
+                "host_api_index": 1
+            },
+            {
+                "index": 10,
+                "name": "Mikrofon (Realtek(R) Audio)",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 1
+            },
+            {
+                "index": 16,
+                "name": "KopfhÃ¶rer (BTS-41)",
+                "channels": 1,
+                "sample_rate": 8000,
+                "host_api_index": 2
+            },
+            {
+                "index": 17,
+                "name": "Mikrofon (Realtek(R) Audio)",
+                "channels": 2,
+                "sample_rate": 48000,
+                "host_api_index": 2
+            },
+            {
+                "index": 18,
+                "name": "Stereomix (Realtek(R) Audio)",
+                "channels": 2,
+                "sample_rate": 48000,
+                "host_api_index": 2
+            },
+            {
+                "index": 19,
+                "name": "Mikrofon (Realtek HD Audio Mic input)",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 3
+            },
+            {
+                "index": 20,
+                "name": "Stereomix (Realtek HD Audio Stereo input)",
+                "channels": 2,
+                "sample_rate": 48000,
+                "host_api_index": 3
+            },
+            {
+                "index": 23,
+                "name": "PC-Lautsprecher (Realtek HD Audio output with HAP)",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 3
+            },
+            {
+                "index": 26,
+                "name": "PC-Lautsprecher (Realtek HD Audio 2nd output with HAP)",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 3
+            },
+            {
+                "index": 28,
+                "name": "KopfhÃ¶rer (@System32\\drivers\\bthhfenum.sys,#2;%1 Hands-Free%0\r\n;(JBL TUNE510BT))",
+                "channels": 1,
+                "sample_rate": 16000,
+                "host_api_index": 3
+            },
+            {
+                "index": 30,
+                "name": "KopfhÃ¶rer (@System32\\drivers\\bthhfenum.sys,#2;%1 Hands-Free%0\r\n;(BTS-41))",
+                "channels": 1,
+                "sample_rate": 8000,
+                "host_api_index": 3
+            },
+            {
+                "index": 32,
+                "name": "Input (@System32\\drivers\\bthhfenum.sys,#4;%1 Hands-Free HF Audio%0\r\n;(Redmi A5))",
+                "channels": 1,
+                "sample_rate": 8000,
+                "host_api_index": 3
+            },
+            {
+                "index": 33,
+                "name": "Input ()",
+                "channels": 2,
+                "sample_rate": 44100,
+                "host_api_index": 3
+            }
+        ],
+        "default_input_index": 1,
+        "error": null
+    }
+}

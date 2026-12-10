@@ -33,6 +33,12 @@ Reihenfolge der Arbeit:
    Exportqualitaet (H.264 crf 15), unverzerrte Vorschau beim Export
    (Letterbox statt Stauchen), dazu die Logo-Quetschung endgueltig geklaert:
    das Logo war nie verzerrt, nur die 16:9-auf-3:2-Vorschau.
+9. Design-Runde: eigenes Hintergrund-Menue (X) mit Bild, Overlay-Farbe und
+   Intensitaet in Prozent, Hintergrundfarbe ohne Bild (Default bleibt das
+   dunkle Blau) und Reset; eine eigene Farbe fuer alle Visuals (Shift+C, mit
+   Reset auf die fuenf Paletten); Titel und Mitwirkende ausblendbar (Shift+T);
+   Logo ein-/ausblendbar (U). Die Tasten-Doku dazu an den echten Code
+   angeglichen (SPACE = naechster Modus, B = zurueck im File-Modus, A = laden).
 
 ## Aufteilung
 

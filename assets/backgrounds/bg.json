@@ -1,4 +1,15 @@
 {
-  "name": "_92239c72-0a31-4563-b965-331b42fc8155.jpg",
-  "enabled": true
+  "name": "PinkyDB-Cybersphere-Sunset.png",
+  "enabled": true,
+  "overlay_color": [
+    112,
+    224,
+    140
+  ],
+  "overlay_percent": 55,
+  "bg_color": [
+    10,
+    10,
+    20
+  ]
 }
