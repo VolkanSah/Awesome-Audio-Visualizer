@@ -4,11 +4,11 @@
         "platform_version": "10.0.26300",
         "architecture": "64bit",
         "python_version": "3.12.3",
-        "timestamp": "2026-12-10T21:49:46.563725"
+        "timestamp": "2026-12-11T13:13:24.360556"
     },
     "workdir_check": {
         "writable": true,
-        "path": "C:\\Awesome-Audio-Visualizer",
+        "path": "C:\\Awesome-Audio-Visualizer-main",
         "error": null
     },
     "ffmpeg": {

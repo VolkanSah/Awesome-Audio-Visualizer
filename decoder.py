@@ -318,25 +318,34 @@ if __name__ == '__main__':
             raise SystemExit(1)
 
 
+# [FIX] RAM: FFmpeg-Suche ausgelagert, von extract_audio und fileprocessor genutzt
+def resolve_ffmpeg():
+    """FFmpeg discovery shared by extract_audio and the streaming analysis:
+    system_report.json -> PATH -> imageio-ffmpeg."""
+    import shutil as _shutil
+    try:
+        return get_ffmpeg_path()
+    except (FileNotFoundError, OSError, ValueError):
+        pass
+    ffmpeg = _shutil.which('ffmpeg')
+    if ffmpeg:
+        return ffmpeg
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as exc:
+        raise RuntimeError('FFmpeg fuer Audio-Extraction nicht gefunden: ' + str(exc))
+
+
 def extract_audio(path, out_path=None):
     """Decode the audio track of any media file (mp4/m4a/...) to a wav file.
     Only the sound is taken, video frames are ignored. Uses the same FFmpeg
     discovery as the exporter (system_report.json -> PATH -> imageio-ffmpeg).
     """
     import hashlib
-    import shutil as _shutil
     import subprocess as _subprocess
     import tempfile as _tempfile
-    try:
-        ffmpeg = get_ffmpeg_path()
-    except (FileNotFoundError, OSError, ValueError):
-        ffmpeg = _shutil.which('ffmpeg')
-        if not ffmpeg:
-            try:
-                import imageio_ffmpeg
-                ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-            except Exception as exc:
-                raise RuntimeError('FFmpeg fuer Audio-Extraction nicht gefunden: ' + str(exc))
+    ffmpeg = resolve_ffmpeg()
     if out_path is None:
         source = os.path.abspath(path)
         stamp = os.stat(path)

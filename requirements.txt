@@ -5,3 +5,4 @@ librosa
 mutagen
 soundfile
 imageio-ffmpeg
+psutil

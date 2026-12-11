@@ -8,14 +8,35 @@
 # File: fileprocessor.py
 # -----------------------------------------------------------------------------
 import os
+import re
+import subprocess
+import tempfile
 import threading
+import time
 
 import numpy as np
 import pygame
 import librosa
 
+from guard import guard
+
 AUDIO_EXTS = ('.mp3', '.wav', '.ogg', '.flac', '.mp4', '.m4a')
 NATIVE_EXTS = ('.mp3', '.wav', '.ogg', '.flac')  # playable by pygame directly
+
+# [FIX] RAM: Analyse streamt in Chunks statt die ganze Datei auf einmal zu laden
+N_FFT = 2048
+HOP = 512              # beat tracker resolution (librosa default)
+SPEC_STEP = 2          # every 2nd frame -> spectrogram hop 1024, as before
+CHUNK_FRAMES = 2048    # even: keeps the SPEC_STEP raster aligned across chunks
+READ_SECONDS = 10
+DB_RANGE = 80.0
+# [FIX] Schutz: ~0.4 GB RAM pro Stunde Audio. Länger = ablehnen statt System einfrieren.
+MAX_SECONDS = 3 * 3600
+MAX_DECODE_ERROR_BYTES = 32 * 1024   # FFmpeg-stderr; gute Datei = 0, stark beschädigt >> 20 KB
+PROBE_TIMEOUT = 30
+# [FIX] RAM: librosas Tempo-Schätzung (Tempogramm) braucht ~10 KB pro Frame -> 85 min = >4 GB
+BEAT_SINGLE_MAX = int(8 * 60 * 44100 / HOP)    # bis 8 min wie bisher in einem Stück
+BEAT_SEGMENT_FRAMES = int(4 * 60 * 44100 / HOP)
 
 
 def media_file(path):
@@ -25,6 +46,140 @@ def media_file(path):
         return path
     from decoder import extract_audio
     return extract_audio(path)
+
+
+
+def _hms(seconds):
+    seconds = int(seconds)
+    return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+
+
+# [FIX] Schutz: liest nur den Header, kein Audio
+def _parse_duration(text):
+    m = re.search(r'Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)', text)
+    if not m:
+        return None
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def probe_duration(path):
+    """Seconds according to the container header, or None if it has none."""
+    from decoder import resolve_ffmpeg
+    try:
+        result = subprocess.run([resolve_ffmpeg(), '-hide_banner', '-nostdin', '-i', path],
+                                capture_output=True, text=True, errors='replace',
+                                timeout=PROBE_TIMEOUT,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Datei defekt: Header nicht lesbar (Timeout)")
+    return _parse_duration(result.stderr)
+
+
+# [FIX] RAM: FFmpeg-Pipe liefert Mono-Blöcke, konstanter Speicher
+def _pcm_blocks(path, sr, seconds=READ_SECONDS):
+    """Streams any audio file as mono float32 blocks at `sr`. Memory stays
+    constant no matter how long the file is."""
+    from decoder import resolve_ffmpeg
+    cmd = [resolve_ffmpeg(), '-v', 'error', '-nostdin', '-threads', '2', '-i', path, '-vn',
+           '-ac', '1', '-ar', str(sr), '-f', 'f32le', 'pipe:1']
+    block_bytes = int(sr * seconds) * 4
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, creationflags=flags,
+                                preexec_fn=(lambda: os.nice(10)) if os.name == 'posix' else None)
+        try:
+            while True:
+                raw = proc.stdout.read(block_bytes)
+                if not raw:
+                    break
+                guard.check()
+                if os.fstat(err.fileno()).st_size > MAX_DECODE_ERROR_BYTES:
+                    raise RuntimeError("Datei defekt: zu viele Decode-Fehler")
+                block = np.frombuffer(raw, dtype=np.float32, count=len(raw) // 4)
+                if not np.isfinite(block).all():
+                    block = np.nan_to_num(block, nan=0.0, posinf=0.0, neginf=0.0)
+                yield block
+            if proc.wait() != 0:
+                err.seek(0)
+                msg = err.read().decode('utf-8', 'replace').strip()[:200]
+                raise RuntimeError(f"Datei defekt oder nicht lesbar: {msg}")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+
+
+# [FIX] RAM: Chunk-Segmente, bitgleich zur Ganzsignal-STFT (center=True)
+def _stft_segments(blocks, n_fft=N_FFT, hop=HOP, frames=CHUNK_FRAMES):
+    """Yields (first_frame, segment) so that a center=False STFT of each
+    segment equals the matching frames of a center=True (reflect-padded) STFT
+    of the whole signal."""
+    pad = n_fft // 2
+    span = (frames - 1) * hop + n_fft
+    buf = np.empty(0, dtype=np.float32)
+    first_frame = 0
+    started = False
+    total = 0
+    for block in blocks:
+        total += len(block)
+        buf = np.concatenate((buf, block))
+        if not started:
+            if len(buf) <= pad:
+                continue
+            buf = np.concatenate((buf[pad:0:-1], buf))
+            started = True
+        while len(buf) >= span:
+            yield first_frame, buf[:span]
+            buf = buf[frames * hop:]
+            first_frame += frames
+    if total < 2:
+        raise ValueError("Audio ist leer")
+    if started:
+        buf = np.concatenate((buf, buf[-2:-pad - 2:-1]))
+    else:
+        buf = np.pad(buf, pad, mode='reflect')
+    n = (len(buf) - n_fft) // hop + 1
+    if n >= 1:
+        yield first_frame, buf[:(n - 1) * hop + n_fft]
+
+
+# [FIX] RAM: wie librosa.onset.onset_strength(S=mel_db.T, lag=1, max_size=1), aber blockweise
+def _onset_envelope(mel_db, block=65536):
+    n = len(mel_db)
+    env = np.zeros(n, dtype=np.float32)
+    pad = 1 + N_FFT // (2 * HOP)
+    for a in range(0, max(n - pad, 0), block):
+        b = min(a + block, n - pad)
+        diff = mel_db[a + 1:b + 1].astype(np.float32) - mel_db[a:b].astype(np.float32)
+        env[a + pad:b + pad] = np.maximum(diff, 0.0).mean(axis=1)
+    return env
+
+
+# [FIX] RAM: Beat-Tracking in 4-8-min-Segmenten, kurze Songs unverändert in einem Stück
+def _beat_times(onset_env, sr):
+    count = max(1, len(onset_env) // BEAT_SEGMENT_FRAMES) if len(onset_env) > BEAT_SINGLE_MAX else 1
+    bounds = np.linspace(0, len(onset_env), count + 1).astype(int)
+    beats = []
+    for start, stop in zip(bounds[:-1], bounds[1:]):
+        guard.check()
+        _, frames = librosa.beat.beat_track(onset_envelope=onset_env[start:stop], sr=sr, hop_length=HOP)
+        beats.append(np.asarray(frames, dtype=int) + start)
+    return librosa.frames_to_time(np.concatenate(beats), sr=sr, hop_length=HOP)
+
+
+# [FIX] RAM: Zusammenfügen ohne Peak aus Teilen + Ergebnis
+def _join(parts):
+    """Concatenates along axis 0 while releasing every part as it is copied
+    (np.concatenate would hold parts and result at the same time)."""
+    out = np.empty((sum(len(p) for p in parts),) + parts[0].shape[1:], dtype=parts[0].dtype)
+    pos = 0
+    while parts:
+        part = parts.pop(0)
+        out[pos:pos + len(part)] = part
+        pos += len(part)
+        del part
+    return out
 
 
 def collect_audio_files(paths):
@@ -95,16 +250,64 @@ class FileProcessor:
         self._prefetch_thread = None
 
     # ------------------------------------------------------------ analysis
+    # [FIX] RAM: ersetzt librosa.load + Ganzsignal-STFT (vorher bis ~6 GB bei 1 h)
     def _analyze(self, path):
-        audio_data, sr = librosa.load(media_file(path), sr=self.sr, mono=True)
-        duration = librosa.get_duration(y=audio_data, sr=sr)
-        _, beat_frames = librosa.beat.beat_track(y=audio_data, sr=sr)
-        beat_times = librosa.frames_to_time(beat_frames, sr=sr)
-        spectrogram = np.abs(librosa.stft(audio_data, n_fft=2 * 1024, hop_length=1024))
-        log_spec = librosa.amplitude_to_db(spectrogram, ref=np.max)
+        sr = self.sr
+        header = probe_duration(path)
+        if header is not None and header > MAX_SECONDS:
+            raise ValueError(f"Datei zu lang ({_hms(header)}), Limit {_hms(MAX_SECONDS)}")
+        cap = MAX_SECONDS * sr
+        if header is not None:
+            cap = min(cap, int((header * 1.05 + 30) * sr))
+        source_path = media_file(path)
+        with guard.watch():
+            return self._analyze_stream(path, source_path, header, cap)
+
+    def _analyze_stream(self, path, source_path, header, cap):
+        sr = self.sr
+        samples = [0]
+
+        def blocks():
+            source = _pcm_blocks(source_path, sr)
+            try:
+                for block in source:
+                    samples[0] += len(block)
+                    if samples[0] > cap:
+                        raise ValueError("Datei defekt oder zu lang: mehr Audio als der Header meldet"
+                                         if header is not None else
+                                         f"Datei zu lang, Limit {_hms(MAX_SECONDS)}")
+                    yield block
+            finally:
+                source.close()
+
+        spec_parts, mel_parts = [], []
+        for _, segment in _stft_segments(blocks()):
+            started = time.perf_counter()
+            guard.check()
+            mag = np.abs(librosa.stft(segment, n_fft=N_FFT, hop_length=HOP, center=False))
+            spec_db = librosa.amplitude_to_db(mag[:, ::SPEC_STEP], ref=1.0, top_db=None)
+            spec_parts.append(np.ascontiguousarray(spec_db.T, dtype=np.float16))
+            mel = librosa.feature.melspectrogram(S=mag ** 2, sr=sr, n_fft=N_FFT)
+            mel_db = librosa.power_to_db(mel, ref=1.0, top_db=None)
+            mel_parts.append(np.ascontiguousarray(mel_db.T, dtype=np.float16))
+            del mag, spec_db, mel, mel_db
+            guard.throttle(started)
+
+        mel_db = _join(mel_parts)                      # (frames, 128) float16
+        np.maximum(mel_db, np.float16(float(mel_db.max()) - DB_RANGE), out=mel_db)
+        onset_env = _onset_envelope(mel_db)
+        del mel_db
+        beat_times = _beat_times(onset_env, sr)
+        del onset_env
+        guard.check()
+
+        spec = _join(spec_parts)                       # (frames, bins) float16
+        spec -= spec.max()
+        np.maximum(spec, np.float16(-DB_RANGE), out=spec)
+
         title, artist = read_tags(path)
-        return {'path': path, 'sr': sr, 'duration': duration, 'beat_times': beat_times,
-                'log_spectrogram': log_spec, 'title': title, 'artist': artist}
+        return {'path': path, 'sr': sr, 'duration': samples[0] / sr, 'beat_times': beat_times,
+                'log_spectrogram': spec.T, 'title': title, 'artist': artist}
 
     def _activate(self, data, autoplay):
         self.file_path = data['path']
@@ -114,7 +317,8 @@ class FileProcessor:
         self.log_spectrogram = data['log_spectrogram']
         self.title = data['title']
         self.artist = data['artist']
-        pygame.mixer.music.load(media_file(data['path']))
+        with guard.watch(stall=180):   # [FIX] Schutz: nativer MP3-Loader kann bei defekten Dateien blockieren
+            pygame.mixer.music.load(media_file(data['path']))
         self.playback_state = 'stopped'
         self.is_analyzed = True
         self.loading = False
