@@ -1,5 +1,5 @@
 # 🎧 Awesome-Audio-Visualizer
-#### v. 1.3.1 -dev (DE/EN/TR)
+#### v. 1.3.1 (DE/EN/TR)
 
 ![AAV](aav.png)
 ###### AI compatible - tested, works!
