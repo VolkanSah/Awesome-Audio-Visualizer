@@ -7,6 +7,7 @@
 # 2. Audio FileProcessor: class FileProcessor  (playlist capable)
 # File: fileprocessor.py
 # -----------------------------------------------------------------------------
+import bisect
 import os
 import re
 import subprocess
@@ -87,6 +88,7 @@ def _pcm_blocks(path, sr, seconds=READ_SECONDS):
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, creationflags=flags,
                                 preexec_fn=(lambda: os.nice(10)) if os.name == 'posix' else None)
+        guard.register(proc.pid)
         try:
             while True:
                 raw = proc.stdout.read(block_bytes)
@@ -108,6 +110,7 @@ def _pcm_blocks(path, sr, seconds=READ_SECONDS):
                 proc.kill()
                 proc.wait()
             proc.stdout.close()
+            guard.unregister(proc.pid)
 
 
 # [FIX] RAM: Chunk-Segmente, bitgleich zur Ganzsignal-STFT (center=True)
@@ -182,6 +185,23 @@ def _join(parts):
     return out
 
 
+# [FIX] Sync: eine Regel für Wiedergabe und Offline-Export (Spalte + Beat zur Zeit t)
+def lookup(data, t, beat_cursor):
+    """Spectrum column and beat flag for second `t` of an analysed track.
+    Returns (fft_data 0..100, is_beat, new_beat_cursor)."""
+    spectrogram = data['log_spectrogram']
+    frame = int(t * spectrogram.shape[1] / data['duration'])
+    frame = min(max(0, frame), spectrogram.shape[1] - 1)
+    fft_data = spectrogram[:, frame]
+    fft_data = np.interp(fft_data, (fft_data.min(), fft_data.max()), (0, 100))
+    beats = data['beat_times']
+    is_beat = False
+    if beat_cursor < len(beats) and t >= beats[beat_cursor]:
+        is_beat = True
+        beat_cursor += 1
+    return fft_data, is_beat, beat_cursor
+
+
 def collect_audio_files(paths):
     """Expands files and folders into a sorted list of playable audio files."""
     result = []
@@ -238,6 +258,7 @@ class FileProcessor:
         self.loading = False
         self.load_failed = False
         self.error_msg = ""
+        self._pos_offset = 0.0           # [FIX] Vorspulen: get_pos() zählt ab dem Startpunkt
         self.playback_state = 'stopped'  # 'stopped', 'playing', 'paused'
         self.ended_all = False           # True when the last track ran out
         self.track_serial = 0            # +1 every time a track starts at 0:00
@@ -320,6 +341,7 @@ class FileProcessor:
         with guard.watch(stall=180):   # [FIX] Schutz: nativer MP3-Loader kann bei defekten Dateien blockieren
             pygame.mixer.music.load(media_file(data['path']))
         self.playback_state = 'stopped'
+        self._pos_offset = 0.0
         self.is_analyzed = True
         self.loading = False
         if autoplay:
@@ -330,6 +352,7 @@ class FileProcessor:
         self.beat_index = 0
         self.beats_detected = 0
         self.ended_all = False
+        self._pos_offset = 0.0
         pygame.mixer.music.play()
         self.playback_state = 'playing'
         self.track_serial += 1
@@ -394,14 +417,7 @@ class FileProcessor:
 
         def task():
             try:
-                t = self._prefetch_thread
-                if t is not None and self._prefetch_path == path and t.is_alive():
-                    t.join()                       # same track is being analysed already
-                with self._cache_lock:
-                    data = self._cache.pop(path, None)
-                if data is None:
-                    print(f"Lade und analysiere '{os.path.basename(path)}' ...")
-                    data = self._analyze(path)
+                data = self.analysis_for(path)
                 self._activate(data, autoplay)
             except Exception as e:
                 self.error_msg = f"Fehler bei '{os.path.basename(path)}': {e}"
@@ -412,6 +428,35 @@ class FileProcessor:
 
         threading.Thread(target=task, daemon=True).start()
         return True
+
+    # [FIX] Export: Analyse eines Titels ohne Wiedergabe
+    def analysis_for(self, path, reuse_current=False):
+        """Analysis of `path`: the loaded track, the prefetched one or a fresh run."""
+        if reuse_current and self.is_analyzed and path == self.file_path and self.log_spectrogram is not None:
+            return {'path': self.file_path, 'sr': self.sr, 'duration': self.duration,
+                    'beat_times': self.beat_times, 'log_spectrogram': self.log_spectrogram,
+                    'title': self.title, 'artist': self.artist}
+        t = self._prefetch_thread
+        if t is not None and self._prefetch_path == path and t.is_alive():
+            t.join()                       # same track is being analysed already
+        with self._cache_lock:
+            data = self._cache.pop(path, None)
+        if data is None:
+            print(f"Lade und analysiere '{os.path.basename(path)}' ...")
+            data = self._analyze(path)
+        return data
+
+    def load_for_export(self, data):
+        """Makes `data` the current track for rendering; the mixer is not touched."""
+        self.file_path = data['path']
+        self.sr = data['sr']
+        self.duration = data['duration']
+        self.beat_times = data['beat_times']
+        self.log_spectrogram = data['log_spectrogram']
+        self.title = data['title']
+        self.artist = data['artist']
+        self.is_analyzed = True
+        self.loading = False
 
     def next_track(self):
         if self.index + 1 < len(self.playlist):
@@ -476,14 +521,38 @@ class FileProcessor:
             return
         pygame.mixer.music.stop()
         self.playback_state = 'stopped'
+        self._pos_offset = 0.0
 
     def get_position(self):
         """Seconds since the track started (pause not counted) or None."""
         if self.playback_state in ('playing', 'paused') and self.is_analyzed:
             ms = pygame.mixer.music.get_pos()
             if ms >= 0:
-                return min(ms / 1000.0, self.duration)
+                return min(ms / 1000.0 + self._pos_offset, self.duration)
         return None
+
+    # [FIX] Vorspulen: Musikbalken in der UI
+    def seek(self, seconds):
+        """Jumps inside the current track. True on success; if the format cannot seek the
+        track keeps playing from where it was (or restarts) and error_msg says why."""
+        if not self.is_analyzed or self.loading or self.duration <= 0:
+            return False
+        seconds = min(max(0.0, float(seconds)), max(0.0, self.duration - 0.1))
+        was_paused = self.playback_state == 'paused'
+        try:
+            pygame.mixer.music.play(start=seconds)
+        except (pygame.error, NotImplementedError) as exc:
+            self.error_msg = f"Vorspulen nicht möglich: {exc}"
+            if not pygame.mixer.music.get_busy() and not was_paused:
+                self._play_from_start()
+            return False
+        if was_paused:
+            pygame.mixer.music.pause()
+        self._pos_offset = seconds
+        self.beat_index = bisect.bisect_left(self.beat_times, seconds)
+        self.ended_all = False
+        self.playback_state = 'paused' if was_paused else 'playing'
+        return True
 
     def get_all_audio_data(self):
         if not self.is_analyzed or self.log_spectrogram is None:
@@ -491,19 +560,13 @@ class FileProcessor:
         if self.playback_state != 'playing' or self.duration == 0:
             return np.zeros(self.log_spectrogram.shape[0]), False, 0, 0
 
-        current_time = max(pygame.mixer.music.get_pos(), 0) / 1000.0
-        frame_index = int(current_time * self.log_spectrogram.shape[1] / self.duration)
-        frame_index = min(max(0, frame_index), self.log_spectrogram.shape[1] - 1)
-
-        fft_data = self.log_spectrogram[:, frame_index]
-        fft_data = np.interp(fft_data, (fft_data.min(), fft_data.max()), (0, 100))
-
-        is_beat = False
-        if self.beat_index < len(self.beat_times) and current_time >= self.beat_times[self.beat_index]:
-            is_beat = True
-            self.beat_index += 1
+        current_time = max(pygame.mixer.music.get_pos(), 0) / 1000.0 + self._pos_offset
+        data = {'log_spectrogram': self.log_spectrogram, 'duration': self.duration,
+                'beat_times': self.beat_times}
+        fft_data, is_beat, cursor = lookup(data, current_time, self.beat_index)
+        if is_beat:
             self.beats_detected += 1
-
+        self.beat_index = cursor
         return fft_data, is_beat, np.mean(fft_data), np.max(fft_data)
 
     def get_beat_stats(self):

@@ -234,3 +234,84 @@ def test_logo_enable_after_disable(tmp_path):
         assert library.image is not None
     finally:
         _pygame.quit()
+
+
+def _picture(path, size=(200, 100), color=(200, 40, 40)):
+    image = pygame.Surface(size, pygame.SRCALPHA)
+    image.fill(color)
+    pygame.image.save(image, path)
+    return load_logo_image(path)
+
+
+@pytest.fixture
+def display():
+    pygame.init()
+    pygame.display.set_mode((640, 480))
+    yield
+    pygame.quit()
+
+
+def test_background_can_be_replaced_again_and_again(tmp_path, display):
+    from visual_assets import BackgroundLibrary
+    library = BackgroundLibrary(tmp_path / 'bg')
+    for index in range(3):
+        assert library.apply(_picture(tmp_path / f'p{index}.png', color=(40 * index, 90, 200)), f'p{index}.png'), library.error
+    assert len(list((tmp_path / 'bg').glob('bg-*.png'))) == 1          # stale copies are removed
+    assert BackgroundLibrary(tmp_path / 'bg').name == 'p2.png'          # and the last one is what comes back
+
+
+def test_background_loads_the_old_fixed_file_name(tmp_path, display):
+    from visual_assets import BackgroundLibrary
+    (tmp_path / 'bg').mkdir()
+    pygame.image.save(pygame.Surface((50, 50)), tmp_path / 'bg' / 'bg-source.png')
+    (tmp_path / 'bg' / 'bg.json').write_text('{"name": "alt", "enabled": true}', encoding='utf-8')
+    assert BackgroundLibrary(tmp_path / 'bg').source is not None
+
+
+def test_background_tune_crop_render_and_persistence(tmp_path, display):
+    from visual_assets import BackgroundLibrary
+    library = BackgroundLibrary(tmp_path / 'bg')
+    assert library.apply(_picture(tmp_path / 'wide.png', (400, 100), (200, 40, 40)), 'wide.png')
+    plain = library.render((160, 90), overlay=False)
+    assert plain.get_size() == (160, 90) and plain.get_at((80, 45))[:3] == (200, 40, 40)
+    assert library.set_tune(saturation=-100)
+    grey = library.render((160, 90), overlay=False).get_at((80, 45))
+    assert grey[0] == grey[1] == grey[2]
+    assert library.set_crop(zoom=2.0, cx=0.2, cy=0.5)
+    again = BackgroundLibrary(tmp_path / 'bg')
+    assert again.tune['saturation'] == -100 and again.crop == {'zoom': 2.0, 'cx': 0.2, 'cy': 0.5}
+    library.set_tune(brightness=9999)
+    assert library.tune['brightness'] == 100                          # clamped
+    assert library.reset_tune() and library.tune['saturation'] == 0 and library.crop['zoom'] == 1.0
+
+
+def test_background_tune_keeps_transparency(tmp_path, display):
+    from visual_assets import tune_surface
+    image = pygame.Surface((4, 4), pygame.SRCALPHA)
+    image.fill((200, 40, 40, 0))
+    image.set_at((1, 1), (200, 40, 40, 255))
+    tuned = tune_surface(image, {'brightness': 0, 'contrast': 0, 'saturation': -100, 'hue': 0})
+    assert tuned.get_at((0, 0))[3] == 0 and tuned.get_at((1, 1))[3] == 255
+
+
+def test_background_remove_image_keeps_colours(tmp_path, display):
+    from visual_assets import BackgroundLibrary
+    library = BackgroundLibrary(tmp_path / 'bg')
+    library.apply(_picture(tmp_path / 'p.png'), 'p.png')
+    library.set_bg_color((1, 2, 3))
+    assert library.remove_image()
+    assert library.source is None and not list((tmp_path / 'bg').glob('bg-*.png'))
+    assert BackgroundLibrary(tmp_path / 'bg').bg_color == (1, 2, 3)
+
+
+def test_design_settings_language_and_menu_state_persist(tmp_path):
+    from visual_assets import DesignSettings
+    settings = DesignSettings(tmp_path)
+    assert settings.language == 'de' and settings.menu_open
+    settings.language, settings.menu_open = 'tr', False
+    assert settings.save()
+    again = DesignSettings(tmp_path)
+    assert again.language == 'tr' and not again.menu_open
+    (tmp_path / 'design.json').write_text('{"language": "../evil"}', encoding='utf-8')
+    assert DesignSettings(tmp_path).language == 'de'                    # no path tricks via the language code
+
