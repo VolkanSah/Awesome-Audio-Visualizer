@@ -14,7 +14,7 @@ def fresh(monkeypatch):
 
 
 def test_memory_growth_trips_guard(fresh, monkeypatch):
-    monkeypatch.setattr(guard_module, "MEM_PCT", 0.5)
+    monkeypatch.setattr(guard_module, "memory_limit_bytes", lambda total: 100 * 1024 * 1024)
     hoard = []
     with pytest.raises(guard_module.ResourceLimit, match="Speicherlimit"):
         with fresh.watch():
@@ -47,3 +47,36 @@ def test_throttle_matches_target(monkeypatch):
     time.sleep(0.2)
     guard_module.ResourceGuard.throttle(started)
     assert 0.38 < time.perf_counter() - started < 0.6
+
+
+def test_only_registered_children_are_killed(fresh):
+    import subprocess
+    import sys
+    sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+    analysis = subprocess.Popen(sleeper)
+    export = subprocess.Popen(sleeper)
+    try:
+        fresh.register(analysis.pid)
+        fresh._kill_analysis_children()
+        analysis.wait(timeout=10)
+        assert analysis.poll() is not None
+        assert export.poll() is None      # the export encoder is never touched
+    finally:
+        export.kill()
+        analysis.kill()
+        export.wait()
+
+
+def test_limit_settings(monkeypatch):
+    assert guard_module.normalize_limit("auto") == "auto"
+    assert guard_module.normalize_limit(50) == 50.0
+    assert guard_module.normalize_limit("25%") == 25.0
+    assert guard_module.normalize_limit(5) == "auto"
+    assert guard_module.normalize_limit("kaputt") == "auto"
+    gib = 1024 ** 3
+    monkeypatch.setattr(guard_module, "RAM_LIMIT", "auto")
+    assert guard_module.memory_limit_bytes(4 * gib) == int(1.5 * gib)
+    assert guard_module.memory_limit_bytes(8 * gib) == 2 * gib
+    assert guard_module.memory_limit_bytes(16 * gib) == 4 * gib
+    monkeypatch.setattr(guard_module, "RAM_LIMIT", 50.0)
+    assert guard_module.memory_limit_bytes(8 * gib) == 4 * gib

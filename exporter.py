@@ -42,9 +42,10 @@ def _meta_escape(text):
 
 
 class ExportManager:
-    def __init__(self, out_dir="exports", fps=60, ffmpeg_path=None):
+    def __init__(self, out_dir="exports", fps=60, ffmpeg_path=None, queue_frames=8):
         self.out_dir = out_dir
         self.fps = fps
+        self.queue_frames = queue_frames      # [FIX] RAM: 8 x 6.2 MB statt 180 Frames (1.1 GB)
         self._ffmpeg_override = ffmpeg_path
 
         self.is_recording = False
@@ -87,7 +88,7 @@ class ExportManager:
             "-s", f"{width}x{height}", "-r", str(self.fps),
             "-i", "-", "-an",
             "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",   # yuv420p needs even size
-            "-c:v", "libx264", "-preset", "fast", "-crf", "15",
+            "-c:v", "libx264", "-preset", "veryfast", "-tune", "animation", "-crf", "15",
             "-pix_fmt", "yuv420p",
             self.temp_video,
         ]
@@ -111,7 +112,7 @@ class ExportManager:
         self._tracks, self._chapters = [], []
         self._cur, self._offset = None, 0.0
         self._last_frame = None
-        self._queue = queue.Queue(maxsize=180)
+        self._queue = queue.Queue(maxsize=self.queue_frames)
         self._writer = threading.Thread(target=self._writer_task, daemon=True)
         self._writer.start()
         self.is_recording = True
@@ -126,7 +127,7 @@ class ExportManager:
 
     # ----------------------------------------------------------------- tracks
     def begin_track(self, path, duration, title):
-        """Call whenever a track starts playing from 0:00 while recording."""
+        """Call before the frames of a new track are written (once per song)."""
         with self._lock:
             if not self.is_recording:
                 return
@@ -137,13 +138,21 @@ class ExportManager:
             self._chapters.append({"start": self._offset, "title": title or os.path.basename(path)})
 
     # ----------------------------------------------------------------- frames
-    def frames_due(self, track_pos):
-        """How many video frames must be written so the video catches up with
-        the audio position. 0 -> no need to even grab a frame."""
-        if not self.is_recording or self._cur is None or track_pos is None or self._failed:
-            return 0
-        t = self._offset + min(max(track_pos, 0.0), self._cur["duration"])
-        return max(0, int(t * self.fps) - self.frames)
+    # [FIX] Sync: Offline-Export, Frame g liegt exakt bei g / fps
+    def track_frame_range(self):
+        """(first, stop) global frame numbers that belong to the current track."""
+        if self._cur is None:
+            return self.frames, self.frames
+        stop = int((self._offset + self._cur["duration"]) * self.fps)
+        return self.frames, max(stop, self.frames)
+
+    def frame_time(self, frame):
+        """Second inside the current track at which global frame `frame` is shown."""
+        return frame / self.fps - self._offset
+
+    @property
+    def failed(self):
+        return self._failed
 
     def write(self, rgb_bytes, count):
         """rgb_bytes: raw RGB frame (w*h*3). It is written `count` times."""

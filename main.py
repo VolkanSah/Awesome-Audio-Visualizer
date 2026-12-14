@@ -13,9 +13,11 @@ import sys
 import numpy as np
 import math
 import random
+import re
 import colorsys
 from collections import deque
 import time
+import threading
 import tkinter as tk
 from tkinter import filedialog
 
@@ -23,10 +25,14 @@ from tkinter import filedialog
 # import dependence
 # -----------------------------------------------------------------------------
 from audio import AudioDeviceManager, AudioProcessor            # live input
-from fileprocessor import FileProcessor, collect_audio_files    # files + playlist
+from fileprocessor import FileProcessor, collect_audio_files, lookup   # files + playlist
+import guard as guard_module                                   # RAM/CPU protection
 from mui import SettingsManager, UIManager, ScreenshotManager   # UI helpers
 from visual_assets import LogoLibrary, BackgroundLibrary, DesignSettings, load_logo_image
 from background_ui import BackgroundMenu, ColorPicker
+from actions import ShortcutPanel                              # clickable shortcut menu
+import i18n                                                    # languages (German is the base)
+from i18n import t
 from logo_ui import LogoEditor
 from track_labels import TrackLabels, TrackLabelEditor
 from particle import Particle                                   # beat explosion
@@ -36,9 +42,17 @@ from exporter import ExportManager                              # mp4 export
 # -----------------------------------------------------------------------------
 FONT_NAMES = "segoeui,arial,malgungothic,msgothic,microsoftyahei,notosanscjk,dejavusans"
 
+# [FIX] RAM-Grenze für die Datei-Analyse: "auto" (empfohlen), 25 oder 50 (Prozent vom System-RAM).
+# Alter Laptop mit wenig RAM: 50. Der Schutz "mindestens 8 % System-RAM frei" gilt immer.
+RAM_LIMIT = "auto"
+
+# [FIX] Sync: Fenster-Vorschau beim Export nur alle N Frames (das Video bekommt jedes Frame)
+EXPORT_PREVIEW_EVERY = 6
+
 
 class HotVisualizer:
-    def __init__(self, width=1200, height=800, start_paths=None):
+    def __init__(self, width=1200, height=800, start_paths=None, language=None):
+        guard_module.configure(RAM_LIMIT)
         pygame.init()
         self.screen_width = width
         self.screen_height = height
@@ -60,6 +74,16 @@ class HotVisualizer:
         self.track_editor = TrackLabelEditor(self.track_labels)
         self.backgrounds = BackgroundLibrary()
         self.design = DesignSettings()
+        self._language_note = ''
+        if language and not i18n.set_language(language):
+            self._language_note = f"Sprache '{language}' nicht gefunden (lang/{language}.json)."
+            language = None
+        if not language:
+            i18n.set_language(self.design.language)
+        self.panel = ShortcutPanel(self.get_font, self.design.menu_open)
+        self.fullscreen = False
+        self._seek_drag = False
+        self._seek_fraction = 0.0
 
         # Visualizer State
         self.time = 0
@@ -97,7 +121,6 @@ class HotVisualizer:
         self.clean_mode = False        # H: only visuals + song title/artist
         self.auto_chapter = True       # M: every song gets its own look
         self._seen_index = -1
-        self._seen_serial = 0
         self.cur_level = 0
         self.cur_peak = 0
         self._font_cache = {}
@@ -109,6 +132,11 @@ class HotVisualizer:
         self._last_audio_error = ""
         self.show_export_menu = False
         self.export_selection = 0
+        self._virtual_now = None       # export: video time instead of the wall clock
+        self._export_pos = None        # export: second inside the current song
+        self._export_abort = False
+        if self._language_note:
+            self.notify(self._language_note, 8)
 
         if start_paths:
             self.load_paths(start_paths, append=False)
@@ -174,9 +202,6 @@ class HotVisualizer:
         self.show_export_menu = False
         self.logo_editor.open()
 
-    def logo_button_rect(self):
-        return pygame.Rect(self.screen_width - 112, 45, 100, 30)
-
     @staticmethod
     def read_text_clipboard():
         root = tk.Tk()
@@ -189,12 +214,6 @@ class HotVisualizer:
     def get_track_labels(self):
         fp = self.file_processor
         return self.track_labels.get(fp.file_path, fp.title, fp.artist)
-
-    def track_button_rect(self):
-        return pygame.Rect(self.screen_width - 112, 82, 100, 30)
-
-    def background_button_rect(self):
-        return pygame.Rect(self.screen_width - 112, 119, 100, 30)
 
     def open_background_menu(self):
         BackgroundMenu(self.display_screen, self.backgrounds, self.ask_logo_file,
@@ -220,6 +239,132 @@ class HotVisualizer:
         self.show_export_menu = False
         self.logo_editor.opened = False
         self.track_editor.open(fp.file_path, fp.title, fp.artist)
+
+    # ------------------------------------------------------------------ menu, timeline, language
+    def _action_enabled(self, requirement):
+        fp = self.file_processor
+        if requirement == 'file':
+            return self.audio_mode == 'file'
+        if requirement == 'analyzed':
+            return self.audio_mode == 'file' and fp.is_analyzed and not fp.loading
+        return True
+
+    def _post_key(self, key):
+        pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode=''))
+
+    def run_action(self, action_id):
+        """The same functions as the keyboard shortcuts, reachable by mouse."""
+        keys = {'load': pygame.K_a, 'play': pygame.K_p, 'stop': pygame.K_k, 'next': pygame.K_n,
+                'prev': pygame.K_b, 'live': pygame.K_l, 'mode': pygame.K_SPACE, 'palette': pygame.K_c,
+                'chapter': pygame.K_m, 'logo_toggle': pygame.K_u, 'fullscreen': pygame.K_f,
+                'clean': pygame.K_h, 'fps': pygame.K_i, 'info': pygame.K_o, 'shot': pygame.K_s,
+                'settings': pygame.K_TAB}
+        if action_id in keys:
+            self._post_key(keys[action_id])
+        elif action_id == 'add':
+            files = self.ask_files()
+            if files:
+                self.load_paths(files, append=self.audio_mode == "file")
+        elif action_id == 'color':
+            self.open_color_picker()
+        elif action_id == 'logo':
+            self.open_logo_editor()
+        elif action_id == 'background':
+            self.open_background_menu()
+        elif action_id == 'bg_toggle':
+            self.backgrounds.set_enabled(not self.backgrounds.enabled)
+            self.notify(t("Hintergrund an.") if self.backgrounds.enabled else t("Hintergrund aus."))
+        elif action_id == 'titles':
+            self.open_track_editor()
+        elif action_id == 'titles_toggle':
+            self.toggle_titles()
+        elif action_id == 'export':
+            self.request_export()
+        elif action_id == 'language':
+            self.cycle_language()
+
+    def _handle_panel_click(self, pos):
+        size = self.display_screen.get_size()
+        if not self.panel.contains(pos, size):
+            return False
+        result = self.panel.click(pos, size, self._action_enabled)
+        if result == 'toggle':
+            self.panel.is_open = self.design.menu_open = not self.panel.is_open
+            self.design.save()
+        elif result:
+            self.run_action(result)
+        return True
+
+    def cycle_language(self):
+        code = i18n.next_language()
+        if i18n.set_language(code):
+            self.design.language = code
+            self.design.save()
+            names = dict(i18n.available())
+            self.notify(t("Sprache: {name}", name=names.get(code, code)))
+
+    def timeline_rect(self):
+        return pygame.Rect(20, self.screen_height - 30, self.screen_width - 40, 12)
+
+    def _timeline_available(self):
+        fp = self.file_processor
+        return (self.audio_mode == "file" and fp.is_analyzed and not fp.loading and fp.duration > 0
+                and not self.clean_mode and not self.export_manager.is_recording)
+
+    def _timeline_fraction(self, x):
+        rect = self.timeline_rect()
+        return min(1.0, max(0.0, (x - rect.x) / max(1, rect.w)))
+
+    def _timeline_event(self, event):
+        """Click or drag on the music bar jumps in the song (released = seek)."""
+        if not self._timeline_available():
+            return False
+        fp = self.file_processor
+        if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                and self.timeline_rect().inflate(0, 26).collidepoint(event.pos)):
+            self._seek_drag = True
+            self._seek_fraction = self._timeline_fraction(event.pos[0])
+            return True
+        if event.type == pygame.MOUSEMOTION and self._seek_drag:
+            self._seek_fraction = self._timeline_fraction(event.pos[0])
+            return True
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1 and self._seek_drag:
+            self._seek_drag = False
+            if not fp.seek(self._seek_fraction * fp.duration):
+                self.notify(fp.pop_error() or t("Vorspulen nicht möglich."))
+            return True
+        return False
+
+    @staticmethod
+    def format_time(seconds):
+        seconds = max(0, int(seconds))
+        hours, rest = divmod(seconds, 3600)
+        return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+    def draw_timeline(self):
+        fp = self.file_processor
+        rect = self.timeline_rect()
+        position = fp.get_position() or 0.0
+        fraction = self._seek_fraction if self._seek_drag else min(1.0, position / max(0.001, fp.duration))
+        pygame.draw.rect(self.screen, (40, 48, 64), rect, border_radius=6)
+        filled = pygame.Rect(rect.x, rect.y, round(rect.w * fraction), rect.h)
+        pygame.draw.rect(self.screen, (80, 220, 200), filled, border_radius=6)
+        pygame.draw.circle(self.screen, (235, 245, 250), (rect.x + filled.w, rect.centery), 9)
+        shown = fraction * fp.duration if self._seek_drag else position
+        font = self.get_font(18)
+        self.screen.blit(font.render(self.format_time(shown), True, (220, 228, 240)), (rect.x, rect.y - 24))
+        total = font.render(self.format_time(fp.duration), True, (170, 185, 205))
+        self.screen.blit(total, total.get_rect(topright=(rect.right, rect.y - 24)))
+
+    def set_fullscreen(self, on):
+        self.fullscreen = bool(on)
+        self.screen = pygame.display.set_mode((0, 0) if self.fullscreen else (1200, 800),
+                                              pygame.FULLSCREEN if self.fullscreen else 0)
+        self.display_screen = self.screen
+        self.screen_width, self.screen_height = self.screen.get_size()
+        self.ui.screen = self.screen
+        self.init_matrix()
+        self.init_plexus()
 
     def init_matrix(self):
         self.matrix_drops.clear()
@@ -271,11 +416,16 @@ class HotVisualizer:
             return tuple(int(c * 255) for c in rgb)
         return (255, 255, 255)
 
+    def _now(self):
+        """Wall clock live, video time (frame / fps) during the offline export."""
+        virtual = getattr(self, '_virtual_now', None)
+        return time.perf_counter() if virtual is None else virtual
+
     def _visual_data(self, fft_data, beat=False):
         """Shared visual-only smoothing; never changes the audio analysis pipeline."""
         data = np.asarray(fft_data, dtype=float).ravel()
         data = np.clip(np.nan_to_num(data, nan=0, posinf=100, neginf=0), 0, 120)
-        now = time.perf_counter()
+        now = self._now()
         states = getattr(self, '_visual_states', None)
         if states is None:
             states = self._visual_states = {}
@@ -347,7 +497,7 @@ class HotVisualizer:
         """
         width, height = self.screen_width, self.screen_height
         bands = 64
-        now = time.perf_counter()
+        now = self._now()
         state = getattr(self, '_radial_eq_state', None)
         if state is None or state['size'] != (width, height):
             state = self._radial_eq_state = {
@@ -465,7 +615,7 @@ class HotVisualizer:
         """
         width, height = self.screen_width, self.screen_height
         bands = 64
-        now = time.perf_counter()
+        now = self._now()
         state = getattr(self, '_equalizer_state', None)
         if state is None or state['size'] != (width, height):
             state = self._equalizer_state = {
@@ -687,7 +837,7 @@ class HotVisualizer:
         """
         width, height = self.screen_width, self.screen_height
         bands = 64
-        now = time.perf_counter()
+        now = self._now()
         state = getattr(self, '_mirror_eq_state', None)
         if state is None or state['size'] != (width, height):
             state = self._mirror_eq_state = {
@@ -816,7 +966,7 @@ class HotVisualizer:
             self._title_surfs = (make(big, title, (255, 255, 255)),
                                  make(small, artist, (200, 200, 210)))
             self._title_key = key
-        pos = fp.get_position()
+        pos = self._export_pos if getattr(self, '_export_pos', None) is not None else fp.get_position()
         alpha = int(255 * min(1.0, (pos if pos is not None else 1.0) / 1.0))  # 1s fade-in
         y = self.screen_height - int(self.screen_height * 0.12) - size * 2
         for surfs in self._title_surfs:
@@ -876,7 +1026,7 @@ class HotVisualizer:
         if self.settings.show_fps:
             fps_text = f"FPS: {avg_fps:.1f}"
             fps_surface = self.font.render(fps_text, True, (255, 255, 0))
-            self.screen.blit(fps_surface, (self.screen_width - 120, 10))
+            self.screen.blit(fps_surface, (10, self.screen_height - 96))
 
         fp = self.file_processor
         if fp.loading:
@@ -885,35 +1035,20 @@ class HotVisualizer:
             self.screen.blit(loading_surf, loading_rect)
 
         if not self.ui.show_settings and not self.ui.show_device_menu:
-            controls1 = "TAB: Settings | SPACE: Mode | C: Colors | S: Screenshot | F: Fullscreen | H: Clean | G: Logo | X: Hintergrund | T: Titel | ESC: Exit"
-            text1 = pygame.font.Font(None, 20).render(controls1, True, (200, 200, 200))
-            self.screen.blit(text1, (10, self.screen_height - 45))
-
             if self.audio_mode == 'live':
-                controls2 = "MODE: Live | A: Load files | D: Devices | Q/W: Beat Sens."
+                status = t("Live-Modus | Q/W: Beat-Empfindlichkeit")
             else:
-                state = fp.playback_state.capitalize() if fp.is_analyzed else "Loading..."
+                state = fp.playback_state.capitalize() if fp.is_analyzed else t("Lädt ...")
                 i, n = fp.playlist_info()
-                chap = "on" if self.auto_chapter else "off"
-                controls2 = (f"FILE {i}/{n} ({state}) | L: Live | A/Shift+A: Load/Add | P: Play/Pause | K: Stop | "
-                             f"N/B: Next/Prev | M: Chapter look ({chap}) | R: Export")
-            text2 = pygame.font.Font(None, 20).render(controls2, True, (200, 200, 200))
-            self.screen.blit(text2, (10, self.screen_height - 25))
+                status = f"{t('Datei')} {i}/{n} ({state})"
+            self.screen.blit(self.get_font(18).render(status, True, (200, 200, 200)), (10, self.screen_height - 70))
+            if self._timeline_available():
+                self.draw_timeline()
 
         if not self.export_manager.is_recording:
-            button = self.logo_button_rect()
-            pygame.draw.rect(self.screen, (35, 48, 65), button, border_radius=5)
-            label = self.get_font(17).render("Logo ...", True, (150, 235, 225))
-            self.screen.blit(label, label.get_rect(center=button.center))
-            if self.audio_mode == "file" and fp.is_analyzed and not fp.loading:
-                button = self.track_button_rect()
-                pygame.draw.rect(self.screen, (35, 48, 65), button, border_radius=5)
-                label = self.get_font(17).render("Titel ...", True, (150, 235, 225))
-                self.screen.blit(label, label.get_rect(center=button.center))
-            button = self.background_button_rect()
-            pygame.draw.rect(self.screen, (35, 48, 65), button, border_radius=5)
-            label = self.get_font(17).render("Hintergrund ...", True, (235, 205, 150))
-            self.screen.blit(label, label.get_rect(center=button.center))
+            names = dict(i18n.available())
+            self.panel.draw(self.screen, self._action_enabled,
+                            {'language': f"{t('Sprache')}: {names.get(i18n.current(), i18n.current())}"})
 
     # ------------------------------------------------------------------ export
     def export_sizes(self):
@@ -935,17 +1070,18 @@ class HotVisualizer:
         if not self.show_export_menu:
             return
         w, h = self.display_screen.get_size()
-        panel = pygame.Surface((min(620, w), 190))
+        panel = pygame.Surface((min(620, w), 230))
         panel.fill((25, 25, 40))
         width, height = self.export_sizes()[0]
         lines = ["MP4-Export: Auflösung wählen",
                  f"1: Aktuelle Größe ({width} x {height})",
                  "2: Full HD (1920 x 1080)",
-                 "Pfeile / 1 / 2: wählen | Enter: starten | Esc: abbrechen"]
+                 "Pfeile / 1 / 2: wählen | Enter: starten | Esc: abbrechen",
+                 "Offline-Rendering: exakter Sync, dauert länger als der Song"]
         for i, line in enumerate(lines):
             selected = i == self.export_selection + 1
             color = (255, 210, 80) if selected else (230, 230, 240)
-            text = self.get_font(20 if i == 3 else 24).render(line, True, color)
+            text = self.get_font(20 if i >= 3 else 24).render(line, True, color)
             panel.blit(text, (16, 14 + i * 40))
         self.screen.blit(panel, ((w - panel.get_width()) // 2, (h - panel.get_height()) // 2))
 
@@ -957,34 +1093,162 @@ class HotVisualizer:
         self.init_matrix()
         self.init_plexus()
 
+    def _draw_modes(self):
+        return [
+            self.draw_mode_0_circular_bars,
+            self.draw_mode_1_radial_equalizer,
+            self.draw_mode_2_frequency_spiral,
+            self.draw_mode_3_beat_explosion,
+            self.draw_mode_4_matrix_rain,
+            self.draw_mode_5_synthwave_grid,
+            self.draw_mode_6_cyber_plexus,
+            self.draw_mode_7_mirrored_equalizer,
+            self.draw_mode_8_joy_waves,
+        ]
+
+    # [FIX] Sync/RAM: Offline-Export. Frame g zeigt exakt Sekunde g/60 des Songs, direkt aus der
+    # Analyse. Keine Wiedergabe, kein Echtzeitdruck, keine Duplikate.
     def start_export(self, size=None):
-        fp = self.file_processor
-        ex = self.export_manager
-        if self.audio_mode != "file" or not fp.is_analyzed or fp.loading:
+        fp, ex = self.file_processor, self.export_manager
+        if self.audio_mode != "file" or not fp.is_analyzed or fp.loading or not fp.playlist:
             self.notify("Export nur im File-Modus mit geladenem Track (A drücken).")
-            return
-        if self.ui.show_settings or self.ui.show_device_menu:
-            self.ui.show_settings = self.ui.show_device_menu = False
-        size = size or self.display_screen.get_size()
+            return False
+        window = self.display_screen
+        size = tuple(size or window.get_size())
         try:
-            target = pygame.Surface(size).convert() if size != self.display_screen.get_size() else self.display_screen
+            target = pygame.Surface(size).convert() if size != window.get_size() else window
         except (pygame.error, MemoryError) as e:
             self.notify(f"Exportfläche konnte nicht angelegt werden: {e}")
-            return
+            return False
         if not ex.start(*size):
             self.notify(ex.status)
-            return
+            return False
         self.show_export_menu = False
-        if target is not self.screen:
-            self.set_render_target(target)
-        fp.restart_track()   # export always starts at 0:00 of the current song
-        self.notify("Export läuft: ab jetzt wird die Playlist bis zum Ende aufgenommen (E/R = stoppen)")
+        self.ui.show_settings = self.ui.show_device_menu = False
+        start_index = fp.index
+        tracks = list(fp.playlist[start_index:])
+        saved_mode, saved_palette = self.mode, self.color_palette_index
+        finished = errored = False
+        try:
+            fp.stop()                   # the mixer stays silent during the export
+            self._export_abort = False
+            self._visual_states = {}
+            if target is not self.screen:
+                self.set_render_target(target)
+            finished = self._render_export(tracks)
+        except Exception as e:          # a bug must not take the app down, the partial video is kept
+            errored = True
+            print(f"Export-Fehler: {e}")
+            self.notify(f"Export-Fehler: {e}", 10)
+        finally:
+            self._virtual_now = None
+            self._export_pos = None
+            self._visual_states = {}
+            ex.stop(natural_end=finished)
+            if self.screen is not window:
+                self.set_render_target(window)
+            self.mode, self.color_palette_index = saved_mode, saved_palette
+            fp.play_index(start_index, autoplay=False)   # back to the song the export started from
+            self._seen_index = start_index
+        if not finished and not errored and not ex.failed:
+            self.notify("Export abgebrochen: das Video bis hierher wird gespeichert.", 8)
+        return finished
 
-    def stop_export(self, natural_end=False):
-        if self.export_manager.is_recording:
-            self.export_manager.stop(natural_end)
-            if self.screen is not self.display_screen:
-                self.set_render_target(self.display_screen)
+    def _render_export(self, tracks):
+        fp, ex = self.file_processor, self.export_manager
+        grab = getattr(pygame.image, 'tobytes', None) or pygame.image.tostring
+        modes = self._draw_modes()
+        started = time.perf_counter()
+        for number, path in enumerate(tracks, 1):
+            name = os.path.basename(path)
+            data, error = self._analyze_for_export(path, number, len(tracks))
+            if self._export_abort:
+                return False
+            if data is None:
+                self.notify(f"Übersprungen ({name}): {error}", 8)
+                continue
+            fp.load_for_export(data)
+            if number > 1 and self.auto_chapter:
+                self.mode = (self.mode + 1) % len(self.mode_names)
+                self.color_palette_index = (self.color_palette_index + 1) % len(self.palettes)
+            title, artist = self.get_track_labels()
+            ex.begin_track(path, data['duration'], f"{artist} - {title}" if artist else title)
+            first, stop = ex.track_frame_range()
+            cursor = 0
+            for frame in range(first, stop):
+                self._export_pos = max(0.0, ex.frame_time(frame))
+                self._virtual_now = frame / ex.fps
+                fft, beat, cursor = lookup(data, self._export_pos, cursor)
+                self._render_export_frame(modes, fft, beat)
+                ex.write(grab(self.screen, 'RGB'), 1)
+                self.time += 1
+                if (frame - first) % EXPORT_PREVIEW_EVERY == 0:
+                    if self._pump_export_events() or ex.failed:
+                        return False
+                    elapsed = max(time.perf_counter() - started, 1e-6)
+                    seconds = ex.frames / ex.fps
+                    done = (frame - first + 1) / max(1, stop - first)
+                    self._show_export_progress([
+                        f"Export Titel {number}/{len(tracks)}: {name[:48]}",
+                        f"Titel {done:4.0%}  |  Video {int(seconds // 60):02d}:{int(seconds % 60):02d}"
+                        f"  |  {seconds / elapsed:.2f}x Echtzeit",
+                        "ESC = abbrechen (das Video bis hierher wird gespeichert)"])
+        return True
+
+    def _render_export_frame(self, modes, fft, beat):
+        self.screen.fill(tuple(self.backgrounds.bg_color))
+        self.backgrounds.draw(self.screen)
+        modes[self.mode](fft, beat)
+        self.update_particles()
+        self.draw_title_overlay()
+
+    def _analyze_for_export(self, path, number, total):
+        """Runs the analysis in a worker thread so the window keeps answering. -> (data, error)"""
+        fp = self.file_processor
+        result = {}
+
+        def task():
+            try:
+                result['data'] = fp.analysis_for(path, reuse_current=True)
+            except Exception as e:
+                result['error'] = e
+
+        worker = threading.Thread(target=task, daemon=True)
+        worker.start()
+        while worker.is_alive():
+            self._pump_export_events()
+            self._show_export_progress([f"Titel {number}/{total}: Analyse läuft ...",
+                                        os.path.basename(path)[:60],
+                                        "ESC = abbrechen (greift nach der Analyse)"], preview=False)
+            time.sleep(0.1)
+        return result.get('data'), result.get('error')
+
+    def _pump_export_events(self):
+        """True once the user wants out (ESC/E/R or the window was closed)."""
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.event.post(pygame.event.Event(pygame.QUIT))   # the main loop quits afterwards
+                self._export_abort = True
+            elif event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_e, pygame.K_r):
+                self._export_abort = True
+        return self._export_abort
+
+    def _show_export_progress(self, lines, preview=True):
+        window = self.display_screen
+        if preview and self.screen is not window:
+            self.present_preview()
+        font = self.get_font(24)
+        surfaces = [font.render(line, True, (235, 235, 245)) for line in lines]
+        box = pygame.Surface((max(s.get_width() for s in surfaces) + 30,
+                              sum(s.get_height() + 6 for s in surfaces) + 18))
+        box.set_alpha(210)
+        box.fill((20, 22, 34))
+        window.blit(box, (10, 10))
+        y = 19
+        for surface in surfaces:
+            window.blit(surface, (25, y))
+            y += surface.get_height() + 6
+        pygame.display.flip()
 
     def present_preview(self):
         """Letterbox the native export frame into the window. Circles stay
@@ -997,37 +1261,13 @@ class HotVisualizer:
         self.display_screen.fill((0, 0, 0))
         self.display_screen.blit(frame, frame.get_rect(center=(win_w // 2, win_h // 2)))
 
-    def grab_export_frame(self):
-        ex, fp = self.export_manager, self.file_processor
-        if not ex.is_recording:
-            return
-        if self.screen.get_size() != ex.size:
-            self.notify("Fenstergröße geändert - Export gestoppt")
-            self.stop_export()
-            return
-        n = ex.frames_due(fp.get_position())
-        if n > 0:
-            grab = getattr(pygame.image, 'tobytes', None) or pygame.image.tostring
-            ex.write(grab(self.screen, 'RGB'), n)
-
     # ------------------------------------------------------------------ main loop
     def run(self):
         running = True
-        fullscreen = False
         fp = self.file_processor
         ex = self.export_manager
 
-        draw_modes = [
-            self.draw_mode_0_circular_bars,
-            self.draw_mode_1_radial_equalizer,
-            self.draw_mode_2_frequency_spiral,
-            self.draw_mode_3_beat_explosion,
-            self.draw_mode_4_matrix_rain,
-            self.draw_mode_5_synthwave_grid,
-            self.draw_mode_6_cyber_plexus,
-            self.draw_mode_7_mirrored_equalizer,
-            self.draw_mode_8_joy_waves,
-        ]
+        draw_modes = self._draw_modes()
 
         print("🔥 AWESOME AUDIO VISUALIZER STARTED! 🔥")
 
@@ -1048,14 +1288,13 @@ class HotVisualizer:
                     if action in ("applied", "disabled"):
                         self.notify("Logo gespeichert." if action == "applied" else "Logo ausgeblendet.")
                 elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and
-                      not self.clean_mode and not recording and self.logo_button_rect().collidepoint(event.pos)):
-                    self.open_logo_editor()
-                elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and
-                      not self.clean_mode and not recording and self.track_button_rect().collidepoint(event.pos)):
-                    self.open_track_editor()
-                elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and
-                      not self.clean_mode and not recording and self.background_button_rect().collidepoint(event.pos)):
-                    self.open_background_menu()
+                      not self.clean_mode and not recording and self._handle_panel_click(event.pos)):
+                    pass
+                elif (event.type == pygame.MOUSEWHEEL and not self.clean_mode and
+                      self.panel.wheel(pygame.mouse.get_pos(), event.y, self.display_screen.get_size())):
+                    pass
+                elif self._timeline_event(event):
+                    pass
                 elif event.type == pygame.DROPFILE:
                     if not recording:
                         self.load_paths([event.file], append=bool(fp.playlist) and self.audio_mode == "file")
@@ -1070,10 +1309,12 @@ class HotVisualizer:
                         elif key in (pygame.K_2, pygame.K_KP2, pygame.K_DOWN, pygame.K_RIGHT):
                             self.export_selection = 1
                         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            self.show_export_menu = False
                             self.start_export(self.export_sizes()[self.export_selection])
                         continue
                     if key == pygame.K_ESCAPE:
                         if menu_open: self.ui.show_settings = self.ui.show_device_menu = False
+                        elif self.fullscreen: self.set_fullscreen(False)     # first ESC: leave fullscreen
                         else: running = False
                     elif key == pygame.K_TAB: self.ui.show_settings = not self.ui.show_settings; self.ui.show_device_menu = False
                     elif key == pygame.K_d and self.audio_mode == "live":
@@ -1082,10 +1323,7 @@ class HotVisualizer:
                             self.ui.selected_menu_item = 0
                         self.ui.show_device_menu = not self.ui.show_device_menu
                         self.ui.show_settings = False
-                    elif key == pygame.K_r:
-                        if recording: self.stop_export()
-                        else: self.request_export()
-                    elif key == pygame.K_e: self.stop_export()
+                    elif key == pygame.K_r: self.request_export()
                     elif key == pygame.K_SPACE and not menu_open: self.mode = (self.mode + 1) % len(self.mode_names)
                     elif key == pygame.K_c and not menu_open and shift: self.open_color_picker()
                     elif key == pygame.K_c and not menu_open: self.color_palette_index = (self.color_palette_index + 1) % len(self.palettes)
@@ -1116,14 +1354,7 @@ class HotVisualizer:
                         self.notify("Kapitel-Look: " + ("an (jeder Song bekommt einen neuen Look)" if self.auto_chapter else "aus"))
                     elif key == pygame.K_f:
                         if recording: self.notify("Vollbild-Wechsel während des Exports nicht möglich.")
-                        else:
-                            fullscreen = not fullscreen
-                            self.screen = pygame.display.set_mode((0, 0) if fullscreen else (1200, 800), pygame.FULLSCREEN if fullscreen else 0)
-                            self.display_screen = self.screen
-                            self.screen_width, self.screen_height = self.screen.get_size()
-                            self.ui.screen = self.screen
-                            self.init_matrix()
-                            self.init_plexus()
+                        else: self.set_fullscreen(not self.fullscreen)
                     elif key == pygame.K_s: self.screenshot_manager.capture_and_save(self.screen)
                     elif key in (pygame.K_q, pygame.K_w) and self.audio_mode == "live":
                         change = -0.1 if key == pygame.K_q else 0.1
@@ -1146,7 +1377,6 @@ class HotVisualizer:
                     elif key == pygame.K_p and self.audio_mode == "file": fp.toggle_play_pause()
                     elif key == pygame.K_k and self.audio_mode == "file":
                         fp.stop()
-                        self.stop_export()
                     elif key == pygame.K_n and self.audio_mode == "file":
                         if recording: self.notify("Überspringen während des Exports nicht möglich.")
                         elif not fp.next_track(): self.notify("Das war der letzte Titel.")
@@ -1182,23 +1412,13 @@ class HotVisualizer:
                         self.mode = (self.mode + 1) % len(self.mode_names)
                         self.color_palette_index = (self.color_palette_index + 1) % len(self.palettes)
                     self._seen_index = fp.index
-                if fp.track_serial != self._seen_serial:
-                    self._seen_serial = fp.track_serial
-                    if ex.is_recording and fp.is_analyzed:
-                        title, artist = self.get_track_labels()
-                        label = f"{artist} - {title}" if artist else title
-                        ex.begin_track(fp.file_path, fp.duration, label)
-                if ex.is_recording and fp.ended_all:
-                    self.stop_export(natural_end=True)
 
-            # ---- draw: visuals + title (these two end up in the export)
+            # ---- draw: visuals + title
             self.screen.fill(tuple(self.backgrounds.bg_color))
             self.backgrounds.draw(self.screen)
             draw_modes[self.mode](fft_data, beat_detected)
             self.update_particles()
             self.draw_title_overlay()
-
-            self.grab_export_frame()   # <- video frame = visuals + title only
 
             # ---- draw: everything below is for YOUR eyes only
             if not self.clean_mode:
@@ -1211,8 +1431,6 @@ class HotVisualizer:
             self.logo_editor.draw(self.screen)
             self.track_editor.draw(self.screen)
 
-            if self.screen is not self.display_screen:
-                self.present_preview()
             pygame.display.flip()
             self.clock.tick(60)
             self.time += 1
@@ -1228,8 +1446,27 @@ class HotVisualizer:
         sys.exit()
 
 
+def parse_cli(argv):
+    """-> (language or None, paths). Accepts -en, -tr, --lang en and --lang=en."""
+    language, paths, i = None, [], 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--lang" and i + 1 < len(argv):
+            language, i = argv[i + 1], i + 1
+        elif arg.startswith("--lang="):
+            language = arg[7:]
+        elif re.fullmatch(r"-[A-Za-z]{2,3}", arg) and not os.path.exists(arg):
+            language = arg[1:]
+        else:
+            paths.append(arg)
+        i += 1
+    return language, paths
+
+
 if __name__ == "__main__":
     # python main.py                      -> start in live mode
     # python main.py song1.mp3 folder/    -> start directly with a playlist
-    visualizer = HotVisualizer(start_paths=sys.argv[1:] or None)
+    # python main.py -en                  -> English for this start (-tr, --lang tr ...), the menu remembers your choice
+    language, paths = parse_cli(sys.argv[1:])
+    visualizer = HotVisualizer(start_paths=paths or None, language=language)
     visualizer.run()

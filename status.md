@@ -46,19 +46,20 @@ Reihenfolge der Arbeit:
 (Logo, Titel), Bedienoberfläche, Vorschau-Seite und Dazu technische
 Grundlagen, die unsichtbar tragen: 1080p-Export-Pipeline, FFmpeg-Mux,
 Kapitelschreiben, Decoder-Erkennung, 105 automatisierte Tests.
-Nicht angefasst: Audio-Analyse, Playlist-Logik und die Export-Sperren aus dem
-Original. Draw und Farbe bleiben während der Aufnahme wechselbar, alles andere
-gesperrt, damit keine Exportdatei gefährdet wird.
+Nicht angefasst: Playlist-Logik und die Draw-Modi. Die Audio-Analyse wurde am
+11.12.2026 auf Streaming umgebaut (Punkt 11), der Export am 13.12.2026 auf
+Offline-Rendering (Punkt 12).
 
 ## Prüfung
 
-- 108 automatisierte Tests (pytest, headless, inklusive echtem 1080p-MP4-Decode)
+- 133 automatisierte Tests (pytest, headless, inklusive echtem 1080p-MP4-Decode), vom Autor unter Windows grün (Stand 11.12.2026)
 - Circular Bars, Beat Explosion und Matrix Rain per AST gegen den Ursprungsstand
   geprüft, unverändert
 - Synthwave Grid inhaltsgleich mit dem Original des Autors, plus Logo
 - Logo-Kreis im dekodierten MP4 gemessen: rund (193 x 192 px), keine Verzerrung
-- Kein Windows-Hardwaretest, kein FPS-Benchmark, kein Live-Test mit echtem
-  System-Ton (Eingang war Mikrofon/Line-in)
+- Windows-Test durch den Autor: 85-min-MP3 analysiert (Peak 1317 MB, 54 s),
+  Export lief. Der Offline-Export (13.12.2026) ist noch nicht auf echter
+  Hardware getestet; kein FPS-Benchmark, kein Live-Test mit echtem System-Ton
 
 ## Offene Idee
 
@@ -66,6 +67,11 @@ gesperrt, damit keine Exportdatei gefährdet wird.
 - Große Pygame-Bedienoberfläche (Transport, Playlist, Export)
 - Draws in eigenen Ordner mit Autoload
 - Mehrsprachige Doku, wenn das Tool ganz fertig ist
+- Mehrsprachige UI: Grundlage steht (Punkt 13), die älteren Texte in main.py, mui.py,
+  logo_ui.py, track_labels.py, exporter.py usw. müssen noch durch t() laufen
+- Einstellungsseite mit Reitern (Menü und Dialoge decken das meiste schon ab)
+- Song-Editor: pro Lied Titel, Titel im Video an/aus, eigenes Hintergrundbild samt Tuning
+- Wireframe-Studio: aus Bildern ein Wireframe in frei wählbaren Farben, audio-reaktiv
 - Logo als schattiertes Solar-Wasserzeichen hinter der Synthwave-Sonne
 
 10. Release-Aufbereitung v1.2.0: README in die eigene Fassung des Autors
@@ -73,3 +79,29 @@ gesperrt, damit keine Exportdatei gefährdet wird.
     Projektstruktur um background_ui.py und den aktuellen Stand ergaenzt),
     requirements.txt vervollstaendigt, zwei Wallpapers unter
     assets/wallpapers/ fuer den Space.
+
+11. 11.12.2026, mit Claude: Absturz bei großen Dateien geklärt. Die 85-min-MP3
+    war nicht kaputt: die Analyse lud alles auf einmal, und vor allem
+    librosas Tempo-Schätzung (beat_track) braucht ca. 10 KB RAM pro Frame
+    (über 4 GB, System fror ein). Analyse gestreamt (FFmpeg-Blöcke, STFT in
+    Chunks, float16, Beat-Tracking ab 8 min in Segmenten). guard.py (neu):
+    RAM- und Stillstand-Wächter, CPU-Drossel, Header- und Defekt-Prüfung,
+    Limit 3 h. diag_file.py (neu) prüft eine Datei phasenweise ohne Risiko.
+    Ergebnis: 1317 MB Peak statt über 4 GB.
+12. 13.12.2026, mit Claude: Offline-Export. Beim HD-Export fiel die UI auf
+    15-23 FPS, der Exporter duplizierte Bilder und las die Position doppelt:
+    Ton und Beats liefen nicht synchron. Jetzt zeigt Frame n exakt Sekunde
+    n/60 aus der Analyse, ohne Wiedergabe und ohne Echtzeitdruck. Fenster
+    bleibt klein mit Fortschritt (ESC bricht ab, das Video bis dahin bleibt),
+    Queue 8 statt 180 Frames (ca. 1,1 GB weniger RAM), x264 veryfast mit tune
+    animation. Der Guard zählt und beendet den Export-Encoder nicht mehr.
+    RAM_LIMIT oben in main.py: "auto", 25 oder 50 Prozent.
+13. 14.12.2026, mit Claude: UI-Umbau, Stufe 1. Shortcut-Menü (einklappbar, H blendet
+    aus) statt der drei Buttons, Musikbalken mit Zeit und Vorspulen, ESC erst
+    Vollbild dann zu, Colour Picker mit Hex, Hintergrund mit Ausschnitt-Editor und
+    Tuning (Helligkeit, Kontrast, Sättigung, Farbton). Hintergrundbild-Bug:
+    Windows blockierte das Überschreiben von bg-source.png, jetzt neuer Dateiname
+    pro Bild und Fehler werden angezeigt. Sprachen: i18n.py, lang/en.json und
+    tr.json (Türkisch ist ein Entwurf), -en / --lang, Menüeintrag "Sprache",
+    tools/check_lang.py. Neue Dateien: ui_kit.py, actions.py, image_tune.py, i18n.py.
+    Noch nicht auf echter Hardware getestet.

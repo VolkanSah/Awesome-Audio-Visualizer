@@ -4,11 +4,11 @@
         "platform_version": "10.0.26300",
         "architecture": "64bit",
         "python_version": "3.12.3",
-        "timestamp": "2026-12-11T13:13:24.360556"
+        "timestamp": "2026-12-14T03:14:02.207056"
     },
     "workdir_check": {
         "writable": true,
-        "path": "C:\\Awesome-Audio-Visualizer-main",
+        "path": "C:\\wordspace\\Awesome-Audio-Visualizer-main_1.3.1",
         "error": null
     },
     "ffmpeg": {
@@ -206,7 +206,7 @@
                 "index": 28,
                 "name": "KopfhÃ¶rer (@System32\\drivers\\bthhfenum.sys,#2;%1 Hands-Free%0\r\n;(JBL TUNE510BT))",
                 "channels": 1,
-                "sample_rate": 16000,
+                "sample_rate": 8000,
                 "host_api_index": 3
             },
             {
