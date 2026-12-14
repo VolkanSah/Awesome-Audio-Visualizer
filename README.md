@@ -1,5 +1,5 @@
 # 🎧 Awesome-Audio-Visualizer
-#### v. 1.3.1 (DE/EN/TR)
+#### v. 1.3.1 -dev (DE/EN/TR)
 
 ![AAV](aav.png)
 ###### AI compatible - tested, works!
@@ -10,10 +10,7 @@ Born from passion, this project delivers a customizable and scalable visualizer 
 
 This repo carries the current build. Full docs, screenshots and the guide live in [docs/](docs/index.html), ready for GitHub Pages. Project history and handover notes: [status.md](status.md).
 
----
 
-Demo Video with old patterns: https://youtu.be/zMVC19nWoFY
-> see [docs/](docs/index.html) for screenshots of the new draws
 
 ---
 
