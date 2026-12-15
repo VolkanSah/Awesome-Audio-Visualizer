@@ -10,7 +10,8 @@ Born from passion, this project delivers a customizable and scalable visualizer 
 
 This repo carries the current build. Full docs, screenshots and the guide live in [docs/](docs/index.html), ready for GitHub Pages. Project history and handover notes: [status.md](status.md).
 
-
+### Demo exports
+https://youtube.com/playlist?list=PLdSt-m4ZJQzk&si=yAC0kkFj4qhheD8N
 
 ---
 
