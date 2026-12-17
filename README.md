@@ -303,3 +303,5 @@ It will understand the structure immediately. Just keep it on a short leash - AI
 > have fun 😸
 
 ---
+
+Usefull? -> [Record MySoundCard](https://github.com/VolkanSah/Record-MySoundCard)
