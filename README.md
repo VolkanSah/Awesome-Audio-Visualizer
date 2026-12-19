@@ -3,8 +3,7 @@
 
 ![AAV](aav.png)
 ###### AI compatible - tested, works!
-> German version, sorry.. soon multi lingua.. i craft always in german first.
->
+
 Welcome to Awesome-Audio-Visualizer, an open-source tool that transforms audio into stunning visual effects.
 Born from passion, this project delivers a customizable and scalable visualizer that works for personal music, videos, and live streams.
 
